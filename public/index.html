@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garde des enfants</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --ink: #222; --muted: #777; --line: #e3e1dc;
+    --accent: #3b6ef5; --ok: #1f9d55; --okbg: #e3f6ea; --warn: #c98a00; --warnbg: #fff4d6;
+    --bad: #d33; --badbg: #fde6e6; --need: #8a4fd8; --offer: #e0730f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+  main { max-width: 760px; margin: 0 auto; padding: 12px 16px 40px; }
+  .bell { position: relative; }
+  .bell b { position: absolute; top: -6px; right: -6px; background: var(--bad); color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 6px; }
+  .month { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+  .month h2 { margin: 0; font-size: 18px; text-transform: capitalize; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .dow { text-align: center; font-size: 12px; color: var(--muted); padding: 4px 0; }
+  .cell { background: var(--card); border: 2px solid transparent; border-radius: 10px; min-height: 64px; padding: 4px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+  .cell.out { visibility: hidden; }
+  .cell.past { opacity: .4; cursor: default; }
+  .cell.today .n { background: var(--ink); color: #fff; border-radius: 6px; padding: 0 5px; }
+  .cell .n { font-size: 12px; font-weight: 600; align-self: flex-start; }
+  .cell.s-match { border-color: var(--ok); }
+  .cell.s-pending { border-color: var(--warn); background: var(--warnbg); }
+  .cell.s-confirmed { border-color: var(--ok); background: var(--okbg); }
+  .cell.s-partial { border-color: var(--warn); border-style: dashed; }
+  .tag { font-size: 10px; border-radius: 4px; padding: 0 3px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag.need { background: var(--need); } .tag.offer { background: var(--offer); }
+  .tag.lock { background: var(--ok); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); margin-top: 12px; }
+  .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; background: var(--c); }
+  /* Panneau du jour */
+  .sheet { position: fixed; inset: 0; background: #0006; display: none; align-items: flex-end; justify-content: center; z-index: 10; }
+  .sheet.open { display: flex; }
+  .sheet .box { background: var(--card); width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; padding: 16px; max-height: 90vh; overflow: auto; }
+  @media (min-width: 600px) { .sheet { align-items: center; } .sheet .box { border-radius: 16px; } }
+  .box h3 { margin: 0 0 12px; text-transform: capitalize; }
+  .choices { display: grid; gap: 6px; margin: 6px 0 14px; }
+  .choices button { text-align: left; }
+  .choices button.sel { border: 2px solid var(--accent); background: #eef2ff; font-weight: 600; }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .status { padding: 10px; border-radius: 10px; margin: 10px 0; font-weight: 600; }
+  .st-confirmed { background: var(--okbg); color: var(--ok); }
+  .st-match { background: var(--okbg); color: var(--ok); }
+  .st-pending, .st-partial { background: var(--warnbg); color: var(--warn); }
+  .st-nomatch { background: var(--badbg); color: var(--bad); }
+  .st-other { background: var(--bg); color: var(--muted); }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; flex-wrap: wrap; }
+  /* Notifications */
+  .notifs { background: var(--card); border-radius: 12px; padding: 4px 12px; margin-bottom: 12px; display: none; }
+  .notifs.open { display: block; }
+  .notif { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .notif:last-child { border: 0; }
+  .notif.unread { font-weight: 600; }
+  .notif.cancel { color: var(--bad); }
+  .notif small { display: block; color: var(--muted); font-weight: 400; }
+  .alert { background: var(--bad); color: #fff; border-radius: 12px; padding: 12px; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .alert p { margin: 0; flex: 1; }
+  .alert button { background: #fff; color: var(--bad); border: 0; }
+  .login { max-width: 360px; margin: 15vh auto; background: var(--card); padding: 20px; border-radius: 16px; }
+  .login input { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; display: none; z-index: 20; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const ROLE_FR = { parent: 'Parent', nounou: 'Nounou' };
+const MINE = { parent: 'Mon besoin', nounou: 'Ma disponibilité' };
+const THEIRS = { parent: 'Disponibilité de la nounou', nounou: 'Besoin du parent' };
+const SHORT = { sortie: 'Sortie', soiree: 'Soir', complete: 'Tout' };
+let key = localStorage.getItem('garde-key');
+let S = null;               // état serveur
+let cursor = new Date(); cursor.setDate(1);
+let openDate = null, showNotifs = false;
+let seen = new Set(JSON.parse(localStorage.getItem('garde-seen') || '[]'));
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3000); }
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fr = date => new Date(date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+async function api(path, body) {
+  const r = await fetch('/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'x-key': key, 'content-type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  const j = await r.json();
+  if (r.status === 401) { localStorage.removeItem('garde-key'); key = null; render(); throw new Error(j.error); }
+  if (!r.ok) { toast(j.error); throw new Error(j.error); }
+  return j;
+}
+
+async function refresh() {
+  if (!key) return;
+  try { S = await api('state'); } catch { return; }
+  alertNew();
+  render();
+}
+
+// Notifications navigateur pour les nouveautés
+function alertNew() {
+  const fresh = S.notifications.filter(n => !n.read && !seen.has(n.id));
+  fresh.forEach(n => seen.add(n.id));
+  localStorage.setItem('garde-seen', JSON.stringify([...seen].slice(-300)));
+  if (!fresh.length) return;
+  if ('Notification' in window && Notification.permission === 'granted') {
+    fresh.forEach(n => new Notification(n.type === 'cancel' ? '❌ Rendez-vous annulé' : 'Garde des enfants', { body: n.text, requireInteraction: n.type === 'cancel' }));
+  }
+  if (fresh.some(n => n.type === 'cancel') && navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 300]);
+}
+
+function dayInfo(date) {
+  return S.days[date] || { parent: null, nounou: null, lock: { parent: false, nounou: false }, status: 'empty', match: null };
+}
+
+function render() {
+  const app = $('#app');
+  if (!key) {
+    app.innerHTML = `<div class="login"><h2>Garde des enfants</h2>
+      <p>Entre ton code d'accès (parent ou nounou).</p>
+      <input id="k" placeholder="Code d'accès" autocomplete="off">
+      <button class="primary" id="go" style="width:100%">Entrer</button></div>`;
+    $('#go').onclick = () => { key = $('#k').value.trim(); localStorage.setItem('garde-key', key); refresh(); };
+    $('#k').onkeydown = e => e.key === 'Enter' && $('#go').click();
+    return;
+  }
+  if (!S) { app.innerHTML = '<main>Chargement…</main>'; return; }
+  const me = S.role, other = me === 'parent' ? 'nounou' : 'parent';
+  const unread = S.notifications.filter(n => !n.read);
+  const cancels = unread.filter(n => n.type === 'cancel');
+
+  // Grille du mois
+  const y = cursor.getFullYear(), m = cursor.getMonth();
+  const first = (new Date(y, m, 1).getDay() + 6) % 7; // lundi = 0
+  const nDays = new Date(y, m + 1, 0).getDate();
+  let cells = '';
+  for (let i = 0; i < first; i++) cells += '<div class="cell out"></div>';
+  for (let d = 1; d <= nDays; d++) {
+    const date = iso(new Date(y, m, d)), info = dayInfo(date);
+    const past = date < S.today;
+    let tags = '';
+    if (info.status === 'confirmed') tags = `<span class="tag lock">🔒 ${SHORT[info.parent]}</span>`;
+    else {
+      if (info.parent) tags += `<span class="tag need">${SHORT[info.parent]}</span>`;
+      if (info.nounou) tags += `<span class="tag offer">${SHORT[info.nounou]}</span>`;
+    }
+    cells += `<div class="cell s-${info.status} ${past ? 'past' : ''} ${date === S.today ? 'today' : ''}" data-date="${date}">
+      <span class="n">${d}</span>${tags}</div>`;
+  }
+
+  app.innerHTML = `
+    <header>
+      <h1>👶 Garde — ${ROLE_FR[me]}</h1>
+      <button class="bell" id="bell">🔔${unread.length ? `<b>${unread.length}</b>` : ''}</button>
+      <button id="logout" title="Changer de compte">⎋</button>
+    </header>
+    <main>
+      ${cancels.map(n => `<div class="alert"><p>${n.text}</p><button data-ack="${n.id}">J'ai vu</button></div>`).join('')}
+      ${'Notification' in window && Notification.permission === 'default' ? `<p><button id="perm">🔔 Activer les notifications sur cet appareil</button></p>` : ''}
+      <div class="notifs ${showNotifs ? 'open' : ''}">
+        ${S.notifications.length ? S.notifications.map(n => `<div class="notif ${n.read ? '' : 'unread'} ${n.type}">${n.text}<small>${new Date(n.ts).toLocaleString('fr-FR')}</small></div>`).join('') : '<div class="notif">Aucune notification</div>'}
+      </div>
+      <div class="month">
+        <button id="prev">‹</button>
+        <h2>${cursor.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</h2>
+        <button id="next">›</button>
+      </div>
+      <div class="grid">
+        ${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="dow">${x}</div>`).join('')}
+        ${cells}
+      </div>
+      <div class="legend">
+        <span style="--c:var(--need)">Besoin parent</span>
+        <span style="--c:var(--offer)">Dispo nounou</span>
+        <span style="--c:var(--ok)">Ça matche / confirmé</span>
+        <span style="--c:var(--warn)">En attente / partiel</span>
+        <span style="--c:transparent">Sortie = 17h30–19h30 · Soir = 19h30–23h30 · Tout = 17h30–23h30</span>
+      </div>
+    </main>
+    <div class="sheet ${openDate ? 'open' : ''}" id="sheet">${openDate ? sheet(openDate, me, other) : ''}</div>`;
+
+  // Événements
+  $('#prev').onclick = () => { cursor.setMonth(cursor.getMonth() - 1); render(); };
+  $('#next').onclick = () => { cursor.setMonth(cursor.getMonth() + 1); render(); };
+  $('#logout').onclick = () => { if (confirm('Se déconnecter ?')) { localStorage.removeItem('garde-key'); key = null; S = null; render(); } };
+  $('#bell').onclick = async () => {
+    showNotifs = !showNotifs;
+    if (showNotifs && unread.some(n => n.type !== 'cancel')) S = await api('read', { ids: unread.filter(n => n.type !== 'cancel').map(n => n.id) });
+    render();
+  };
+  if ($('#perm')) $('#perm').onclick = () => Notification.requestPermission().then(render);
+  document.querySelectorAll('[data-ack]').forEach(b => b.onclick = async () => { S = await api('read', { ids: [b.dataset.ack] }); render(); });
+  document.querySelectorAll('.cell[data-date]').forEach(c => c.onclick = () => {
+    if (c.dataset.date < S.today) return;
+    openDate = c.dataset.date; render();
+  });
+  const sh = $('#sheet');
+  sh.onclick = e => { if (e.target === sh || e.target.id === 'close') { openDate = null; render(); } };
+  sh.querySelectorAll('[data-slot]').forEach(b => b.onclick = async () => {
+    const slot = b.dataset.slot === 'none' ? null : b.dataset.slot;
+    S = await api('slot', { date: openDate, slot }); render();
+  });
+  if ($('#lock')) $('#lock').onclick = async () => { S = await api('lock', { date: openDate }); render(); };
+  if ($('#unlock')) $('#unlock').onclick = async () => {
+    const info = dayInfo(openDate);
+    if (info.status === 'confirmed' && !confirm(`Annuler le rendez-vous confirmé du ${fr(openDate)} ?\n${ROLE_FR[other]} recevra une notification d'annulation.`)) return;
+    S = await api('unlock', { date: openDate }); render();
+  };
+}
+
+function sheet(date, me, other) {
+  const info = dayInfo(date);
+  const mine = info[me], theirs = info[other];
+  const iLocked = info.lock[me], theyLocked = info.lock[other];
+  const opts = [['none', 'Rien'], ...Object.entries(S.slots)];
+  const msg = {
+    confirmed: ['st-confirmed', `✅ Rendez-vous confirmé : ${S.slots[info.parent]}`],
+    pending: ['st-pending', iLocked ? `⏳ Tu as validé, en attente ${me === 'parent' ? 'de la nounou' : 'du parent'}` : `👉 ${me === 'parent' ? 'La nounou' : 'Le parent'} a validé : à toi de verrouiller !`],
+    match: ['st-match', '🎉 Ça matche ! Vous pouvez valider le créneau.'],
+    partial: ['st-partial', '⚠️ La nounou ne couvre qu\'une partie de la soirée complète.'],
+    nomatch: ['st-nomatch', '✖ Les créneaux ne correspondent pas.'],
+    need: ['st-other', me === 'parent' ? 'En attente d\'une disponibilité de la nounou.' : 'Le parent a un besoin ce jour-là.'],
+    offer: ['st-other', me === 'nounou' ? 'Le parent n\'a pas de besoin ce jour-là.' : 'La nounou est disponible ce jour-là.'],
+    empty: ['st-other', 'Rien de prévu.'],
+  }[info.status];
+  return `<div class="box">
+    <h3>${fr(date)}</h3>
+    <strong>${MINE[me]}</strong>${iLocked ? ' 🔒' : ''}
+    <div class="choices">
+      ${opts.map(([k, l]) => `<button data-slot="${k}" class="${(mine || 'none') === k ? 'sel' : ''}" ${iLocked ? 'disabled' : ''}>${l}</button>`).join('')}
+    </div>
+    <div class="row"><span>${THEIRS[me]}</span><strong>${theirs ? S.slots[theirs] : '—'}${theyLocked ? ' 🔒' : ''}</strong></div>
+    <div class="status ${msg[0]}">${msg[1]}</div>
+    <div class="actions">
+      <button id="close">Fermer</button>
+      ${iLocked
+        ? `<button class="danger" id="unlock">${info.status === 'confirmed' ? 'Annuler le rendez-vous' : 'Retirer ma validation'}</button>`
+        : `<button class="primary" id="lock" ${info.match === 'full' ? '' : 'disabled'}>🔒 Valider ce créneau</button>`}
+    </div>
+  </div>`;
+}
+
+render();
+refresh();
+setInterval(refresh, 10000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
+</script>
+</body>
+</html>
