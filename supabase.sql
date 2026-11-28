@@ -1,88 +1,136 @@
 -- =====================================================================
---  Garde des enfants — script Supabase
---  À coller dans Supabase > SQL Editor > New query, puis "Run".
---  Le script peut être collé tel quel, puis relancé sans risque.
---  Ensuite, change les codes d'accès avec une petite requête à part :
---    update garde_keys set code = 'mon-code-parent' where role = 'parent';
---    update garde_keys set code = 'mon-code-nounou' where role = 'nounou';
+--  ✨ Magic Babysitt — script Supabase (v2)
+--  À coller tel quel dans Supabase > SQL Editor > New query, puis "Run".
+--  Peut être relancé sans risque : les codes et les données sont conservés.
+--  À la fin, le tableau de résultat affiche tous les codes d'accès.
 -- =====================================================================
 
-create table if not exists garde_keys (
-  role text primary key check (role in ('parent', 'nounou')),
-  code text not null
-);
+-- Anciennes tables de test (v1) : supprimées
+drop function if exists garde_set_slot(text, date, text), garde_lock(text, date), garde_unlock(text, date),
+  garde_read(text, uuid[]), garde_state(text), garde_role(text), garde_notify(text, text, date, text);
+drop table if exists garde_days, garde_keys, garde_notifications cascade;
 
-insert into garde_keys (role, code) values
-  ('parent', 'CHANGE-MOI-code-parent'),   -- codes provisoires, à changer ensuite
-  ('nounou', 'CHANGE-MOI-code-nounou')
-on conflict (role) do nothing;           -- relancer le script ne touche pas aux codes déjà changés
+-- Requêtes HTTP sortantes (pour les notifications push)
+do $$ begin
+  create extension if not exists pg_net;
+exception when others then raise notice 'pg_net indisponible : notifications push désactivées';
+end $$;
 
 -- ---------------------------------------------------------------------
-create table if not exists garde_days (
-  day date primary key,
-  parent text check (parent in ('sortie', 'soiree', 'complete')),  -- besoin
-  nounou text check (nounou in ('sortie', 'soiree', 'complete')),  -- disponibilité
-  lock_parent boolean not null default false,
-  lock_nounou boolean not null default false
+--  Tables
+-- ---------------------------------------------------------------------
+create table if not exists garde_codes (
+  id serial primary key,
+  role text not null check (role in ('famille', 'nounou', 'admin')),
+  label text not null,
+  code text not null unique,
+  photo text,                                  -- vignette (image JPEG en data URL, ~10 Ko)
+  photo_v int not null default 0               -- version, pour le cache côté appli
 );
 
-create table if not exists garde_notifications (
+create table if not exists garde_slots (       -- besoin (famille) ou dispo (nounou) d'un jour
+  code_id int not null references garde_codes (id) on delete cascade,
+  day date not null,
+  slot text not null check (slot in ('sortie', 'soiree', 'complete')),
+  primary key (code_id, day)
+);
+
+create table if not exists garde_bookings (    -- validation d'une paire famille/nounou sur un jour
+  id serial primary key,
+  day date not null,
+  family_id int not null references garde_codes (id) on delete cascade,
+  nanny_id int not null references garde_codes (id) on delete cascade,
+  slot text not null check (slot in ('sortie', 'soiree', 'complete')),
+  lock_family boolean not null default false,
+  lock_nanny boolean not null default false,
+  unique (day, family_id, nanny_id)
+);
+create index if not exists garde_bookings_nanny on garde_bookings (nanny_id, day);
+
+create table if not exists garde_notifs (
   id uuid primary key default gen_random_uuid(),
-  recipient text not null check (recipient in ('parent', 'nounou')),
-  type text not null,          -- lock | unlock | confirmed | change | cancel
+  recipient_id int not null references garde_codes (id) on delete cascade,
+  type text not null,          -- lock | unlock | confirmed | change | cancel | test
   day date,
   text text not null,
   ts timestamptz not null default now(),
   read boolean not null default false
 );
+create index if not exists garde_notifs_recipient on garde_notifs (recipient_id, ts desc);
 
--- Personne n'accède directement aux tables : tout passe par les fonctions
--- ci-dessous, qui vérifient le code d'accès et les règles.
-alter table garde_keys enable row level security;
-alter table garde_days enable row level security;
-alter table garde_notifications enable row level security;
+create table if not exists garde_push_subs (   -- appareils abonnés aux notifications push
+  endpoint text primary key,
+  code_id int not null references garde_codes (id) on delete cascade,
+  p256dh text not null,
+  auth text not null,
+  last_seen timestamptz not null default now()
+);
+
+create table if not exists garde_config (key text primary key, value text, updated timestamptz not null default now());
+
+-- Personne n'accède directement aux tables : tout passe par les fonctions ci-dessous.
+alter table garde_codes enable row level security;
+alter table garde_slots enable row level security;
+alter table garde_bookings enable row level security;
+alter table garde_notifs enable row level security;
+alter table garde_push_subs enable row level security;
+alter table garde_config enable row level security;
+
+insert into garde_config (key, value) values
+  ('function_url', 'https://elrirlcfozrgsebhorqj.supabase.co/functions/v1/magic-push'),
+  ('push_subject', 'https://nitmarseille.github.io/Projet-1/')
+on conflict (key) do nothing;
+
+-- ---------------------------------------------------------------------
+--  Codes d'accès : 10 familles, 10 nounous, 1 admin (générés au hasard)
+-- ---------------------------------------------------------------------
+create or replace function garde_new_code() returns text
+language sql volatile as $$ select substr(replace(gen_random_uuid()::text, '-', ''), 1, 10) $$;
+
+do $$
+declare n int;
+begin
+  select count(*) into n from garde_codes where role = 'famille';
+  for i in n + 1 .. 10 loop
+    insert into garde_codes (role, label, code) values ('famille', 'Famille ' || i, garde_new_code());
+  end loop;
+  select count(*) into n from garde_codes where role = 'nounou';
+  for i in n + 1 .. 10 loop
+    insert into garde_codes (role, label, code) values ('nounou', 'Nounou ' || i, garde_new_code());
+  end loop;
+  if not exists (select 1 from garde_codes where role = 'admin') then
+    insert into garde_codes (role, label, code) values ('admin', 'Admin', garde_new_code());
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------
 --  Fonctions internes
 -- ---------------------------------------------------------------------
-create or replace function garde_role(p_key text) returns text
-language plpgsql stable security definer set search_path = public as $$
-declare r text;
+create or replace function garde_me(p_key text) returns garde_codes
+language plpgsql security definer set search_path = public as $$
+declare c garde_codes;
 begin
-  select role into r from garde_keys where code = p_key;
-  if r is null then
+  select * into c from garde_codes where code = p_key;
+  if not found then
     perform pg_sleep(1);  -- ralentit les essais au hasard
     raise exception 'Code d''accès invalide' using errcode = '28000';
   end if;
-  return r;
+  return c;
 end $$;
 
-create or replace function garde_other(r text) returns text
-language sql immutable as $$ select case r when 'parent' then 'nounou' else 'parent' end $$;
+create or replace function garde_other_role(r text) returns text
+language sql immutable as $$ select case r when 'famille' then 'nounou' else 'famille' end $$;
 
 create or replace function garde_today() returns date
 language sql stable as $$ select (now() at time zone 'Europe/Paris')::date $$;
 
--- besoin du parent vs disponibilité de la nounou
-create or replace function garde_match(need text, offer text) returns text
-language sql immutable as $$
-  select case
-    when need is null or offer is null then null
-    when need = offer or offer = 'complete' then 'full'   -- la dispo couvre le besoin
-    when need = 'complete' then 'partial'                  -- seulement une moitié
-    else 'none' end $$;
+-- la dispo (offer) couvre le besoin (need) ?
+create or replace function garde_covers(need text, offer text) returns boolean
+language sql immutable as $$ select need is not null and offer is not null and (need = offer or offer = 'complete') $$;
 
-create or replace function garde_status(d garde_days) returns text
-language sql immutable as $$
-  select case
-    when d.lock_parent and d.lock_nounou then 'confirmed'
-    when d.lock_parent or d.lock_nounou then 'pending'
-    when garde_match(d.parent, d.nounou) = 'full' then 'match'
-    when garde_match(d.parent, d.nounou) = 'partial' then 'partial'
-    when garde_match(d.parent, d.nounou) = 'none' then 'nomatch'
-    when d.parent is not null then 'need'
-    when d.nounou is not null then 'offer'
-    else 'empty' end $$;
+-- deux créneaux se chevauchent ?
+create or replace function garde_overlap(a text, b text) returns boolean
+language sql immutable as $$ select a = b or a = 'complete' or b = 'complete' $$;
 
 create or replace function garde_slot_label(s text) returns text
 language sql immutable as $$
@@ -91,19 +139,19 @@ language sql immutable as $$
     when 'soiree' then 'Soirée (19h30–23h30)'
     when 'complete' then 'Soirée complète (17h30–23h30)' end $$;
 
-create or replace function garde_label(r text) returns text
-language sql immutable as $$ select case r when 'parent' then 'Le parent' else 'La nounou' end $$;
-
 create or replace function garde_fr_date(d date) returns text
 language sql immutable as $$
   select (array['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'])[extract(dow from d)::int + 1]
     || ' ' || extract(day from d)::int || ' '
     || (array['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'])[extract(month from d)::int] $$;
 
-create or replace function garde_notify(p_to text, p_type text, p_day date, p_text text) returns void
+create or replace function garde_label(p_id int) returns text
+language sql stable security definer set search_path = public as $$ select label from garde_codes where id = p_id $$;
+
+create or replace function garde_notify(p_to int, p_type text, p_day date, p_text text) returns void
 language sql security definer set search_path = public as $$
-  delete from garde_notifications where ts < now() - interval '90 days';
-  insert into garde_notifications (recipient, type, day, text) values (p_to, p_type, p_day, p_text);
+  delete from garde_notifs where ts < now() - interval '90 days';
+  insert into garde_notifs (recipient_id, type, day, text) values (p_to, p_type, p_day, p_text);
 $$;
 
 create or replace function garde_check_date(p_date date) returns void
@@ -113,134 +161,399 @@ begin
   if p_date < garde_today() then raise exception 'Ce jour est passé'; end if;
 end $$;
 
+create or replace function garde_require(me garde_codes, p_roles text[]) returns void
+language plpgsql immutable as $$
+begin
+  if not me.role = any (p_roles) then raise exception 'Action non autorisée pour ce code'; end if;
+end $$;
+
+create or replace function garde_has_net() returns boolean
+language sql stable as $$
+  select exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                 where n.nspname = 'net' and p.proname = 'http_post') $$;
+
+-- Clé publique des notifications push (générée une fois par la fonction "magic-push")
+create or replace function garde_vapid_public() returns text
+language plpgsql security definer set search_path = public as $$
+declare v_pub text; v_url text; v_req bigint; v_at timestamptz; v_status int; v_content text; v_json jsonb;
+begin
+  select value into v_pub from garde_config where key = 'vapid_public';
+  if v_pub is not null then return v_pub; end if;
+  select value into v_url from garde_config where key = 'function_url';
+  if v_url is null or not garde_has_net() then return null; end if;
+
+  select value::bigint, updated into v_req, v_at from garde_config where key = 'vapid_req';
+  if v_req is not null then
+    begin
+      execute 'select status_code, content from net._http_response where id = $1' into v_status, v_content using v_req;
+    exception when others then v_status := null;
+    end;
+    if v_status = 200 then
+      begin v_json := v_content::jsonb; exception when others then v_json := null; end;
+      if v_json ? 'publicKey' and v_json ? 'privateKey' then
+        insert into garde_config (key, value) values
+          ('vapid_public', v_json ->> 'publicKey'), ('vapid_private', (v_json -> 'privateKey')::text)
+        on conflict (key) do update set value = excluded.value, updated = now();
+        delete from garde_config where key = 'vapid_req';
+        return v_json ->> 'publicKey';
+      end if;
+    end if;
+    if v_at > now() - interval '1 minute' then return null; end if;  -- réponse pas encore arrivée
+  end if;
+
+  execute 'select net.http_post(url := $1, body := $2)' into v_req using v_url, '{"action":"keys"}'::jsonb;
+  insert into garde_config (key, value) values ('vapid_req', v_req::text)
+  on conflict (key) do update set value = excluded.value, updated = now();
+  return null;
+exception when others then return null;
+end $$;
+
+-- Envoi push à chaque nouvelle notification (si la personne a activé les notifications)
+create or replace function garde_push_trigger() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_pub text; v_priv text; v_url text; v_subject text; v_subs jsonb;
+begin
+  select value into v_pub from garde_config where key = 'vapid_public';
+  select value into v_priv from garde_config where key = 'vapid_private';
+  select value into v_url from garde_config where key = 'function_url';
+  select value into v_subject from garde_config where key = 'push_subject';
+  if v_pub is null or v_priv is null or v_url is null or not garde_has_net() then return new; end if;
+  select jsonb_agg(jsonb_build_object('endpoint', endpoint, 'keys', jsonb_build_object('p256dh', p256dh, 'auth', auth)))
+    into v_subs from garde_push_subs where code_id = new.recipient_id;
+  if v_subs is null then return new; end if;
+  begin
+    execute 'select net.http_post(url := $1, body := $2)' using v_url, jsonb_build_object(
+      'action', 'send',
+      'vapid', jsonb_build_object('publicKey', v_pub, 'privateKey', v_priv::jsonb),
+      'subject', v_subject,
+      'subs', v_subs,
+      'title', case new.type
+        when 'cancel' then '❌ Garde annulée'
+        when 'confirmed' then '✅ Garde confirmée'
+        when 'lock' then '👉 Garde à valider'
+        else '✨ Magic Babysitt' end,
+      'body', new.text,
+      'tag', new.id,
+      'urgent', new.type = 'cancel');
+  exception when others then null;  -- une erreur d'envoi ne bloque jamais l'appli
+  end;
+  return new;
+end $$;
+
+drop trigger if exists garde_notifs_push on garde_notifs;
+create trigger garde_notifs_push after insert on garde_notifs for each row execute function garde_push_trigger();
+
+-- Changer son créneau d'un jour. Renvoie 'changed', 'same' ou 'locked'.
+create or replace function garde_apply_slot(me garde_codes, p_date date, p_slot text) returns text
+language plpgsql security definer set search_path = public as $$
+declare cur text; b garde_bookings;
+begin
+  if exists (select 1 from garde_bookings where day = p_date
+             and ((me.role = 'famille' and family_id = me.id and lock_family)
+               or (me.role = 'nounou' and nanny_id = me.id and lock_nanny))) then
+    return 'locked';
+  end if;
+  select slot into cur from garde_slots where code_id = me.id and day = p_date;
+  if cur is not distinct from p_slot then return 'same'; end if;
+
+  if p_slot is null then
+    delete from garde_slots where code_id = me.id and day = p_date;
+  else
+    insert into garde_slots (code_id, day, slot) values (me.id, p_date, p_slot)
+    on conflict (code_id, day) do update set slot = excluded.slot;
+  end if;
+
+  -- les validations des autres sur l'ancien créneau tombent
+  for b in delete from garde_bookings where day = p_date and (family_id = me.id or nanny_id = me.id) returning * loop
+    perform garde_notify(case me.role when 'famille' then b.nanny_id else b.family_id end, 'change', p_date,
+      me.label || ' a modifié son créneau du ' || garde_fr_date(p_date) || ' : ta validation a été retirée.');
+  end loop;
+  return 'changed';
+end $$;
+
 -- ---------------------------------------------------------------------
 --  Fonctions appelées par l'appli
 -- ---------------------------------------------------------------------
-create or replace function garde_state(p_key text) returns json
+create or replace function garde_state(p_key text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare r text := garde_role(p_key);
+declare me garde_codes := garde_me(p_key); orole text := garde_other_role(me.role); t date := garde_today();
 begin
-  return json_build_object(
-    'role', r,
-    'today', garde_today(),
-    'slots', json_build_object('sortie', garde_slot_label('sortie'), 'soiree', garde_slot_label('soiree'), 'complete', garde_slot_label('complete')),
-    'days', coalesce((
-      select json_object_agg(d.day::text, json_build_object(
-        'parent', d.parent, 'nounou', d.nounou,
-        'lock', json_build_object('parent', d.lock_parent, 'nounou', d.lock_nounou),
-        'status', garde_status(d), 'match', garde_match(d.parent, d.nounou)))
-      from garde_days d
-      where d.day >= garde_today() - 62
-        and (d.parent is not null or d.nounou is not null or d.lock_parent or d.lock_nounou)
-    ), '{}'::json),
+  if me.role = 'admin' then
+    return jsonb_build_object('me', jsonb_build_object('id', me.id, 'role', me.role, 'label', me.label), 'today', t);
+  end if;
+  return jsonb_build_object(
+    'me', jsonb_build_object('id', me.id, 'role', me.role, 'label', me.label, 'pv', me.photo_v),
+    'today', t,
+    'slots', jsonb_build_object('sortie', garde_slot_label('sortie'), 'soiree', garde_slot_label('soiree'), 'complete', garde_slot_label('complete')),
+    'vapid', garde_vapid_public(),
+    -- les "partenaires" : les nounous pour une famille, les familles pour une nounou
+    'partners', coalesce((select jsonb_object_agg(id, jsonb_build_object('label', label, 'pv', photo_v))
+                          from garde_codes where role = orole), '{}'),
+    'mine', coalesce((select jsonb_object_agg(day, slot) from garde_slots
+                      where code_id = me.id and day >= t - 400), '{}'),
+    'others', coalesce((
+      select jsonb_object_agg(d, arr) from (
+        select s.day::text as d, jsonb_agg(jsonb_build_object(
+          'id', s.code_id, 'slot', s.slot,
+          -- créneaux déjà confirmés par ce partenaire avec quelqu'un d'autre (sans dire avec qui)
+          'taken', coalesce((select jsonb_agg(b.slot) from garde_bookings b
+                             where b.day = s.day and b.lock_family and b.lock_nanny
+                               and ((orole = 'nounou' and b.nanny_id = s.code_id and b.family_id <> me.id)
+                                 or (orole = 'famille' and b.family_id = s.code_id and b.nanny_id <> me.id))), '[]'::jsonb)
+        )) as arr
+        from garde_slots s join garde_codes c on c.id = s.code_id
+        where c.role = orole and s.day >= t
+        group by s.day) x), '{}'),
+    'bookings', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'day', b.day,
+        'partner', case me.role when 'famille' then b.nanny_id else b.family_id end,
+        'slot', b.slot,
+        'mine', case me.role when 'famille' then b.lock_family else b.lock_nanny end,
+        'theirs', case me.role when 'famille' then b.lock_nanny else b.lock_family end) order by b.day)
+      from garde_bookings b
+      where (b.family_id = me.id or b.nanny_id = me.id) and b.day >= t - 400), '[]'),
     'notifications', coalesce((
-      select json_agg(x order by x.ts desc) from (
+      select jsonb_agg(x order by x.ts desc) from (
         select n.id, n.type, n.day as date, n.text, (extract(epoch from n.ts) * 1000)::bigint as ts, n.read
-        from garde_notifications n where n.recipient = r order by n.ts desc limit 50) x
-    ), '[]'::json));
+        from garde_notifs n where n.recipient_id = me.id order by n.ts desc limit 50) x), '[]'));
 end $$;
 
--- Choisir / modifier / retirer (p_slot = null) son créneau
-create or replace function garde_set_slot(p_key text, p_date date, p_slot text) returns json
+-- Photos (vignettes) : demandées seulement quand leur version change
+create or replace function garde_photos(p_key text, p_ids int[]) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare r text := garde_role(p_key); o text := garde_other(r); d garde_days;
+declare me garde_codes := garde_me(p_key);
 begin
+  return coalesce((select jsonb_object_agg(id, jsonb_build_object('photo', photo, 'pv', photo_v))
+                   from garde_codes
+                   where id = any (p_ids)
+                     and (me.role = 'admin' or id = me.id or role = garde_other_role(me.role))), '{}');
+end $$;
+
+-- Changer sa photo (ou celle de n'importe qui pour l'admin). p_photo null = supprimer.
+create or replace function garde_set_photo(p_key text, p_photo text, p_id int default null) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key); target int := coalesce(p_id, me.id);
+begin
+  if target <> me.id then perform garde_require(me, array['admin']); end if;
+  if p_photo is not null and (p_photo not like 'data:image/%' or length(p_photo) > 200000) then
+    raise exception 'Image invalide ou trop lourde';
+  end if;
+  update garde_codes set photo = p_photo, photo_v = photo_v + 1 where id = target;
+  return true;
+end $$;
+
+-- Choisir / modifier / retirer (p_slot = null) son créneau d'un jour
+create or replace function garde_set_slot(p_key text, p_date date, p_slot text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  perform garde_require(me, array['famille', 'nounou']);
   perform garde_check_date(p_date);
   if p_slot is not null and p_slot not in ('sortie', 'soiree', 'complete') then raise exception 'Créneau inconnu'; end if;
-  insert into garde_days (day) values (p_date) on conflict do nothing;
-  select * into d from garde_days where day = p_date for update;
-
-  if (r = 'parent' and d.lock_parent) or (r = 'nounou' and d.lock_nounou) then
-    raise exception 'Tu as verrouillé ce créneau : déverrouille-le d''abord.';
+  if garde_apply_slot(me, p_date, p_slot) = 'locked' then
+    raise exception 'Tu as validé une garde ce jour-là : retire ta validation d''abord.';
   end if;
-  if (case r when 'parent' then d.parent else d.nounou end) is not distinct from p_slot then
+  return garde_state(p_key);
+end $$;
+
+-- Créneaux récurrents : p_weekdays = jours ISO (1 = lundi … 7 = dimanche)
+create or replace function garde_set_recurring(p_key text, p_weekdays int[], p_slot text, p_from date, p_to date) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key); d date; r text; n_changed int := 0; n_locked int := 0;
+  d_from date := greatest(p_from, garde_today());
+begin
+  perform garde_require(me, array['famille', 'nounou']);
+  if p_slot is not null and p_slot not in ('sortie', 'soiree', 'complete') then raise exception 'Créneau inconnu'; end if;
+  if p_weekdays is null or cardinality(p_weekdays) = 0 then raise exception 'Choisis au moins un jour de la semaine'; end if;
+  if p_to is null or p_to < d_from then raise exception 'Période invalide'; end if;
+  if p_to > d_from + 366 then raise exception 'Période limitée à un an'; end if;
+  for d in select g::date from generate_series(d_from, p_to, interval '1 day') g loop
+    if extract(isodow from d)::int = any (p_weekdays) then
+      r := garde_apply_slot(me, d, p_slot);
+      if r = 'changed' then n_changed := n_changed + 1; elsif r = 'locked' then n_locked := n_locked + 1; end if;
+    end if;
+  end loop;
+  return garde_state(p_key) || jsonb_build_object('result', jsonb_build_object('changed', n_changed, 'locked', n_locked));
+end $$;
+
+-- Valider / verrouiller une garde avec un partenaire
+create or replace function garde_lock(p_key text, p_date date, p_partner int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key); p garde_codes; fam int; nan int; need text; offer text;
+  b garde_bookings; x garde_bookings; msg text;
+begin
+  perform garde_require(me, array['famille', 'nounou']);
+  perform garde_check_date(p_date);
+  select * into p from garde_codes where id = p_partner and role = garde_other_role(me.role);
+  if not found then raise exception 'Interlocuteur inconnu'; end if;
+  fam := case me.role when 'famille' then me.id else p.id end;
+  nan := case me.role when 'famille' then p.id else me.id end;
+
+  select slot into need from garde_slots where code_id = fam and day = p_date;
+  select slot into offer from garde_slots where code_id = nan and day = p_date;
+  if not coalesce(garde_covers(need, offer), false) then raise exception 'Pas de correspondance complète ce jour-là.'; end if;
+  if exists (select 1 from garde_bookings where day = p_date and family_id = fam and nanny_id <> nan and lock_family and lock_nanny) then
+    raise exception 'La famille a déjà une garde confirmée ce jour-là.';
+  end if;
+  if exists (select 1 from garde_bookings where day = p_date and nanny_id = nan and family_id <> fam
+             and lock_family and lock_nanny and garde_overlap(slot, need)) then
+    raise exception 'La nounou est déjà prise sur ce créneau.';
+  end if;
+
+  insert into garde_bookings (day, family_id, nanny_id, slot) values (p_date, fam, nan, need)
+  on conflict (day, family_id, nanny_id) do update set slot = excluded.slot
+  returning * into b;
+  if (me.role = 'famille' and b.lock_family) or (me.role = 'nounou' and b.lock_nanny) then return garde_state(p_key); end if;
+
+  update garde_bookings
+     set lock_family = lock_family or me.role = 'famille', lock_nanny = lock_nanny or me.role = 'nounou'
+   where id = b.id returning * into b;
+
+  if b.lock_family and b.lock_nanny then
+    msg := '✅ Garde confirmée le ' || garde_fr_date(p_date) || ' : ' || garde_slot_label(need)
+        || ' — ' || garde_label(fam) || ' avec ' || garde_label(nan) || '.';
+    perform garde_notify(fam, 'confirmed', p_date, msg);
+    perform garde_notify(nan, 'confirmed', p_date, msg);
+    -- les autres propositions devenues impossibles tombent
+    for x in delete from garde_bookings where day = p_date and family_id = fam and nanny_id <> nan returning * loop
+      if x.lock_nanny then
+        perform garde_notify(x.nanny_id, 'unlock', p_date, garde_label(fam) || ' a confirmé avec une autre nounou le ' || garde_fr_date(p_date) || '.');
+      end if;
+    end loop;
+    for x in delete from garde_bookings where day = p_date and nanny_id = nan and family_id <> fam
+             and not (lock_family and lock_nanny) and garde_overlap(slot, need) returning * loop
+      if x.lock_family then
+        perform garde_notify(x.family_id, 'unlock', p_date, garde_label(nan) || ' n''est plus disponible le ' || garde_fr_date(p_date) || ' (' || garde_slot_label(x.slot) || ').');
+      end if;
+    end loop;
+  else
+    perform garde_notify(p.id, 'lock', p_date, me.label || ' a validé le ' || garde_fr_date(p_date)
+      || ' (' || garde_slot_label(need) || ') avec toi. À toi de verrouiller !');
+  end if;
+  return garde_state(p_key);
+end $$;
+
+-- Retirer sa validation, ou annuler une garde confirmée
+create or replace function garde_unlock(p_key text, p_date date, p_partner int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key); p garde_codes; b garde_bookings;
+begin
+  perform garde_require(me, array['famille', 'nounou']);
+  perform garde_check_date(p_date);
+  select * into p from garde_codes where id = p_partner and role = garde_other_role(me.role);
+  if not found then raise exception 'Interlocuteur inconnu'; end if;
+  select * into b from garde_bookings where day = p_date
+     and family_id = case me.role when 'famille' then me.id else p.id end
+     and nanny_id = case me.role when 'famille' then p.id else me.id end;
+  if not found or not (case me.role when 'famille' then b.lock_family else b.lock_nanny end) then
     return garde_state(p_key);
   end if;
 
-  -- changer son créneau fait tomber la validation de l'autre
-  if r = 'parent' then update garde_days set parent = p_slot, lock_nounou = false where day = p_date;
-  else update garde_days set nounou = p_slot, lock_parent = false where day = p_date;
-  end if;
-  if (o = 'parent' and d.lock_parent) or (o = 'nounou' and d.lock_nounou) then
-    perform garde_notify(o, 'change', p_date,
-      garde_label(r) || ' a modifié le ' || garde_fr_date(p_date) || ' : ta validation a été retirée.');
-  end if;
-  return garde_state(p_key);
-end $$;
-
--- Valider / verrouiller le créneau
-create or replace function garde_lock(p_key text, p_date date) returns json
-language plpgsql security definer set search_path = public as $$
-declare r text := garde_role(p_key); o text := garde_other(r); d garde_days; mine boolean; theirs boolean; msg text;
-begin
-  perform garde_check_date(p_date);
-  select * into d from garde_days where day = p_date for update;
-  if not found or garde_match(d.parent, d.nounou) is distinct from 'full' then
-    raise exception 'Pas de correspondance complète sur ce jour.';
-  end if;
-  mine   := case r when 'parent' then d.lock_parent else d.lock_nounou end;
-  theirs := case r when 'parent' then d.lock_nounou else d.lock_parent end;
-  if mine then return garde_state(p_key); end if;
-
-  if r = 'parent' then update garde_days set lock_parent = true where day = p_date;
-  else update garde_days set lock_nounou = true where day = p_date;
-  end if;
-
-  if theirs then
-    msg := '✅ Rendez-vous confirmé le ' || garde_fr_date(p_date) || ' : ' || garde_slot_label(d.parent) || '.';
-    perform garde_notify(o, 'confirmed', p_date, msg);
-    perform garde_notify(r, 'confirmed', p_date, msg);
+  delete from garde_bookings where id = b.id;
+  if b.lock_family and b.lock_nanny then
+    perform garde_notify(p.id, 'cancel', p_date, '❌ ANNULATION : ' || me.label || ' a annulé la garde confirmée du '
+      || garde_fr_date(p_date) || ' (' || garde_slot_label(b.slot) || ').');
   else
-    perform garde_notify(o, 'lock', p_date, garde_label(r) || ' a validé le ' || garde_fr_date(p_date)
-      || ' (' || garde_slot_label(d.parent) || '). À toi de verrouiller !');
-  end if;
-  return garde_state(p_key);
-end $$;
-
--- Retirer sa validation / annuler un rendez-vous confirmé
-create or replace function garde_unlock(p_key text, p_date date) returns json
-language plpgsql security definer set search_path = public as $$
-declare r text := garde_role(p_key); o text := garde_other(r); d garde_days; mine boolean; theirs boolean;
-begin
-  perform garde_check_date(p_date);
-  select * into d from garde_days where day = p_date for update;
-  if not found then return garde_state(p_key); end if;
-  mine   := case r when 'parent' then d.lock_parent else d.lock_nounou end;
-  theirs := case r when 'parent' then d.lock_nounou else d.lock_parent end;
-  if not mine then return garde_state(p_key); end if;
-
-  if theirs then
-    -- ANNULATION d'un rendez-vous confirmé : les deux verrous tombent
-    update garde_days set lock_parent = false, lock_nounou = false where day = p_date;
-    perform garde_notify(o, 'cancel', p_date, '❌ ANNULATION : ' || lower(garde_label(r))
-      || ' a annulé le rendez-vous confirmé du ' || garde_fr_date(p_date) || ' (' || garde_slot_label(d.parent) || ').');
-  else
-    if r = 'parent' then update garde_days set lock_parent = false where day = p_date;
-    else update garde_days set lock_nounou = false where day = p_date;
-    end if;
-    perform garde_notify(o, 'unlock', p_date, garde_label(r) || ' a retiré sa validation du ' || garde_fr_date(p_date) || '.');
+    perform garde_notify(p.id, 'unlock', p_date, me.label || ' a retiré sa validation du ' || garde_fr_date(p_date) || '.');
   end if;
   return garde_state(p_key);
 end $$;
 
 -- Marquer des notifications comme lues (toutes si p_ids est null)
-create or replace function garde_read(p_key text, p_ids uuid[] default null) returns json
+create or replace function garde_read(p_key text, p_ids uuid[] default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare r text := garde_role(p_key);
+declare me garde_codes := garde_me(p_key);
 begin
-  update garde_notifications set read = true
-  where recipient = r and (p_ids is null or id = any (p_ids));
+  update garde_notifs set read = true where recipient_id = me.id and (p_ids is null or id = any (p_ids));
   return garde_state(p_key);
 end $$;
 
+-- Notifications push : abonner / désabonner cet appareil, envoyer un test
+create or replace function garde_push_subscribe(p_key text, p_endpoint text, p_p256dh text, p_auth text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  if p_endpoint not like 'https://%' or length(p_endpoint) > 1000 or length(p_p256dh) > 200 or length(p_auth) > 100 then
+    raise exception 'Abonnement invalide';
+  end if;
+  insert into garde_push_subs (endpoint, code_id, p256dh, auth) values (p_endpoint, me.id, p_p256dh, p_auth)
+  on conflict (endpoint) do update set code_id = excluded.code_id, p256dh = excluded.p256dh, auth = excluded.auth, last_seen = now();
+  delete from garde_push_subs where last_seen < now() - interval '60 days';
+  return true;
+end $$;
+
+create or replace function garde_push_unsubscribe(p_key text, p_endpoint text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  delete from garde_push_subs where endpoint = p_endpoint and code_id = me.id;
+  return true;
+end $$;
+
+create or replace function garde_push_test(p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  perform garde_notify(me.id, 'test', null, '🔔 Test : les notifications fonctionnent sur cet appareil !');
+  return garde_state(p_key);
+end $$;
+
+-- Administration des codes
+create or replace function garde_admin_codes(p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  perform garde_require(me, array['admin']);
+  return (select jsonb_agg(jsonb_build_object('id', id, 'role', role, 'label', label, 'code', code, 'pv', photo_v)
+                           order by case role when 'famille' then 1 when 'nounou' then 2 else 3 end, id)
+          from garde_codes);
+end $$;
+
+create or replace function garde_admin_save(p_key text, p_id int, p_label text, p_regen boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  perform garde_require(me, array['admin']);
+  if coalesce(trim(p_label), '') = '' or length(p_label) > 60 then raise exception 'Nom invalide (1 à 60 caractères)'; end if;
+  update garde_codes set label = trim(p_label), code = case when p_regen then garde_new_code() else code end where id = p_id;
+  return garde_admin_codes(case when p_regen and p_id = me.id then (select code from garde_codes where id = me.id) else p_key end);
+end $$;
+
+create or replace function garde_admin_add(p_key text, p_role text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key); n int;
+begin
+  perform garde_require(me, array['admin']);
+  if p_role not in ('famille', 'nounou') then raise exception 'Rôle inconnu'; end if;
+  select count(*) + 1 into n from garde_codes where role = p_role;
+  insert into garde_codes (role, label, code)
+  values (p_role, case p_role when 'famille' then 'Famille ' else 'Nounou ' end || n, garde_new_code());
+  return garde_admin_codes(p_key);
+end $$;
+
 -- ---------------------------------------------------------------------
---  Droits : seules les 5 fonctions de l'appli sont appelables depuis le web
+--  Droits : seules les fonctions de l'appli sont appelables depuis le web
 -- ---------------------------------------------------------------------
-revoke all on table garde_keys, garde_days, garde_notifications from anon, authenticated;
-revoke execute on function
-  garde_role(text), garde_notify(text, text, date, text), garde_check_date(date)
-  from public, anon, authenticated;
+revoke all on table garde_codes, garde_slots, garde_bookings, garde_notifs, garde_push_subs, garde_config from anon, authenticated;
+do $$
+declare f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname like 'garde\_%' loop
+    execute format('revoke execute on function %s from public, anon, authenticated', f);
+  end loop;
+end $$;
 grant execute on function
-  garde_state(text), garde_set_slot(text, date, text), garde_lock(text, date),
-  garde_unlock(text, date), garde_read(text, uuid[])
+  garde_state(text), garde_photos(text, int[]), garde_set_photo(text, text, int),
+  garde_set_slot(text, date, text), garde_set_recurring(text, int[], text, date, date),
+  garde_lock(text, date, int), garde_unlock(text, date, int), garde_read(text, uuid[]),
+  garde_push_subscribe(text, text, text, text), garde_push_unsubscribe(text, text), garde_push_test(text),
+  garde_admin_codes(text), garde_admin_save(text, int, text, boolean), garde_admin_add(text, text)
   to anon;
+
+-- ---------------------------------------------------------------------
+--  Résultat : la liste des codes d'accès
+-- ---------------------------------------------------------------------
+select role as "rôle", label as "nom", code as "code d'accès"
+from garde_codes order by case role when 'admin' then 0 when 'famille' then 1 else 2 end, id;
