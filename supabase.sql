@@ -1,8 +1,10 @@
 -- =====================================================================
 --  Garde des enfants — script Supabase
 --  À coller dans Supabase > SQL Editor > New query, puis "Run".
---  ⚠️ Change d'abord les deux codes d'accès juste en dessous.
---  Le script peut être relancé sans risque (pour changer les codes, par ex.).
+--  Le script peut être collé tel quel, puis relancé sans risque.
+--  Ensuite, change les codes d'accès avec une petite requête à part :
+--    update garde_keys set code = 'mon-code-parent' where role = 'parent';
+--    update garde_keys set code = 'mon-code-nounou' where role = 'nounou';
 -- =====================================================================
 
 create table if not exists garde_keys (
@@ -11,9 +13,9 @@ create table if not exists garde_keys (
 );
 
 insert into garde_keys (role, code) values
-  ('parent', 'CHANGE-MOI-code-parent'),   -- ← code d'accès du parent
-  ('nounou', 'CHANGE-MOI-code-nounou')    -- ← code d'accès de la nounou
-on conflict (role) do update set code = excluded.code;
+  ('parent', 'CHANGE-MOI-code-parent'),   -- codes provisoires, à changer ensuite
+  ('nounou', 'CHANGE-MOI-code-nounou')
+on conflict (role) do nothing;           -- relancer le script ne touche pas aux codes déjà changés
 
 -- ---------------------------------------------------------------------
 create table if not exists garde_days (

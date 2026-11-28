@@ -8,11 +8,16 @@ Mini service pour organiser la garde : le parent indique ses **besoins**, la nou
 ## Mise en place (une seule fois)
 
 1. Créer un projet sur [supabase.com](https://supabase.com).
-2. **SQL Editor → New query** : coller le contenu de `supabase.sql`, **changer les deux codes d'accès** en haut du script, puis **Run**.
+2. **SQL Editor → New query** : coller le contenu de `supabase.sql` tel quel, puis **Run**.
+   Ensuite, dans une nouvelle requête, choisir les codes d'accès :
+   ```sql
+   update garde_keys set code = 'mon-code-parent' where role = 'parent';
+   update garde_keys set code = 'mon-code-nounou' where role = 'nounou';
+   ```
 3. **Project Settings → API** : copier la *Project URL* et la clé *anon public*, puis les mettre dans `index.html` (`SUPABASE_URL`, `SUPABASE_KEY`). La clé « anon » est faite pour être publique : elle ne donne accès qu'aux fonctions de l'appli, pas aux tables.
 4. GitHub → **Settings → Pages** : servir la branche `main`, dossier `/ (root)`.
 
-Pour changer un code d'accès plus tard, il suffit de modifier les codes dans `supabase.sql` et de relancer le script dans le SQL Editor.
+Pour changer un code d'accès plus tard, relancer la même requête `update garde_keys …` dans le SQL Editor.
 
 > Choisis des codes longs (pas « 1234 ») : c'est la seule protection d'accès.
 
