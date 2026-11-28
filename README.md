@@ -2,20 +2,19 @@
 
 Mini service pour organiser la garde : le parent indique ses **besoins**, la nounou ses **disponibilités**, chacun voit si l'autre correspond, puis chacun verrouille le créneau.
 
-## Lancer
+- **Interface** : `index.html`, une seule page statique, servie par GitHub Pages.
+- **Données et règles** : Supabase (base Postgres gratuite). Les règles (correspondance, verrouillage, annulation, codes d'accès) sont dans des fonctions SQL : personne ne peut tricher en modifiant la page.
 
-```bash
-node server.js          # Node 18+, aucune dépendance
-# → http://localhost:3000
-```
+## Mise en place (une seule fois)
 
-Codes d'accès (par défaut `parent` et `nounou`, **à changer** dès que le service est en ligne) :
+1. Créer un projet sur [supabase.com](https://supabase.com).
+2. **SQL Editor → New query** : coller le contenu de `supabase.sql`, **changer les deux codes d'accès** en haut du script, puis **Run**.
+3. **Project Settings → API** : copier la *Project URL* et la clé *anon public*, puis les mettre dans `index.html` (`SUPABASE_URL`, `SUPABASE_KEY`). La clé « anon » est faite pour être publique : elle ne donne accès qu'aux fonctions de l'appli, pas aux tables.
+4. GitHub → **Settings → Pages** : servir la branche `main`, dossier `/ (root)`.
 
-```bash
-KEY_PARENT=monCodeSecret KEY_NOUNOU=autreCode PORT=3000 node server.js
-```
+Pour changer un code d'accès plus tard, il suffit de modifier les codes dans `supabase.sql` et de relancer le script dans le SQL Editor.
 
-Les données sont dans `data/data.json` (ou dans le fichier indiqué par `DATA_FILE`).
+> Choisis des codes longs (pas « 1234 ») : c'est la seule protection d'accès.
 
 ## Créneaux
 
@@ -35,4 +34,4 @@ Une dispo « soirée complète » de la nounou couvre n'importe quel besoin. Si 
 4. Un créneau verrouillé ne peut plus être modifié. Annuler un rendez-vous confirmé envoie une **notification d'annulation spécifique** à l'autre : bandeau rouge à acquitter, notification navigateur persistante, vibration sur téléphone.
 5. Si quelqu'un modifie son créneau alors que l'autre avait déjà validé, la validation de l'autre est retirée et il en est prévenu.
 
-Les notifications navigateur demandent l'autorisation via le bouton « Activer les notifications ». L'appli se met à jour toute seule toutes les 10 s.
+L'appli se met à jour toute seule toutes les 10 s quand elle est ouverte. Les notifications navigateur demandent l'autorisation via le bouton « Activer les notifications ».
