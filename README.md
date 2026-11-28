@@ -28,7 +28,7 @@ Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun v
 
 ## Mise en place
 
-1. **Base** : Supabase → SQL Editor → New query → coller `supabase.sql` tel quel → **Run**. Le résultat affiche les 21 codes (10 familles, 10 nounous, 1 admin). Relancer le script ne change ni les codes ni les données.
+1. **Base** : Supabase → SQL Editor → New query → coller les 3 lignes de `supabase-install.sql` (elles téléchargent et exécutent `supabase.sql`) → **Run**. Sur ordinateur, on peut aussi coller `supabase.sql` directement. Le résultat affiche les 21 codes (10 familles, 10 nounous, 1 admin). Relancer le script ne change ni les codes ni les données.
 2. **Fonction push** : Supabase → Edge Functions → *Deploy a new function* → *Via Editor* → nom **`magic-push`** → coller `supabase/functions/magic-push/index.ts` → **Deploy**. Puis dans ses réglages, **désactiver « Verify JWT »** (c'est la base qui l'appelle, sans jeton).
 3. **Site** : GitHub → Settings → Pages → branche `main`, dossier `/ (root)`.
 4. Se connecter avec le **code admin** pour nommer les familles / nounous et partager les codes.
