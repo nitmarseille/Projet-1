@@ -175,7 +175,7 @@
 // Clés publiques Supabase (Project Settings > API), faites pour être visibles.
 const ENVS = {
   prod: { url: 'https://elrirlcfozrgsebhorqj.supabase.co', key: 'sb_publishable_FKPU2z1sRekCNgHH-THCMQ_TpF8O4YO' },
-  uat: { url: '', key: '' },   // projet Supabase de test
+  uat: { url: 'https://gmamkzcakqiwbzkjmmua.supabase.co', key: '' },   // projet Supabase de test
 };
 const ENV = /\/uat(\/|$)/.test(location.pathname) ? 'uat' : 'prod';
 const SUPABASE_URL = ENVS[ENV].url;
