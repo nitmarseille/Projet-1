@@ -68,6 +68,9 @@ captureInvite();
 // lien d'invitation ouvert alors que l'appli est déjà affichée (seule l'ancre de l'adresse change)
 window.addEventListener('hashchange', () => { if (captureInvite()) boot(); });
 
+const AUTH_IN_URL = /access_token=|type=(signup|recovery|magiclink|email)/.test(location.hash + location.search);
+let pendingLogin = AUTH_IN_URL ? (/provider_token=/.test(location.hash) ? 'google' : 'lien') : null;   // connexion à inscrire au journal
+
 const sb = SUPABASE_URL ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: NS + 'auth' },
 }) : null;
@@ -90,6 +93,8 @@ let tab = store.get(NS + 'tab', 'cal');   // cal | next | circles | ideas | admi
 let ideas = null, ideaDraft = '';
 let adCache = store.get(NS + 'ad', null), adDraft = null;
 let circleDraft = '', adminFilter = '';
+let adminSub = 'accounts';   // accounts | circles | journal | ad
+let journal = { items: null, next: null, category: '', actor: '', search: '', loading: false };
 const nameDrafts = {};
 const photos = store.get(NS + 'photos', {});
 const seen = new Set(store.get(NS + 'seen', []));
@@ -137,6 +142,7 @@ async function doBoot() {
 async function afterAuth() {
   try { SESS = await rpc('garde_session', {}, { quiet: true }); }
   catch (e) { if (e.code !== '28000') toast(e.message || 'Erreur'); view = 'auth'; return render(); }
+  if (pendingLogin) { const m = pendingLogin; pendingLogin = null; rpc('garde_log_login', { p_method: m }, { quiet: true }).catch(() => {}); }
   if (!SESS.profile) { view = 'onboarding'; await loadInvitePreview(); return render(); }
   if (!SESS.profile.active) { view = 'disabled'; return render(); }
   view = 'app';
@@ -159,7 +165,7 @@ function clearInvite() { invite.token = null; invite.preview = null; store.del(N
 if (sb) sb.auth.onAuthStateChange((event) => {
   // pas d'appel Supabase directement dans ce rappel : on repasse par la boucle d'événements
   if (event === 'PASSWORD_RECOVERY') { view = 'auth'; authMode = 'reset'; setTimeout(render, 0); return; }
-  if (event === 'SIGNED_IN' && view === 'auth' && authMode !== 'reset') setTimeout(boot, 0);
+  if (event === 'SIGNED_IN' && view === 'auth' && authMode !== 'reset') { pendingLogin = pendingLogin || 'motdepasse'; setTimeout(boot, 0); }
   if (event === 'SIGNED_OUT') {
     S = null; SESS = null; circles = null; adminData = null; sheet = null; focus = null;
     pushOn = false; pushChecked = false; view = 'auth'; authMode = 'login';
@@ -254,6 +260,19 @@ async function refresh() {
 function afterState() { handleNew(); loadPhotos(); loadAd(); checkPush(); if (tab === 'ideas') loadIdeas(); render(); }
 async function loadCircles() { try { circles = await rpc('garde_circles', {}, { quiet: true }); loadPhotos(); render(); } catch {} }
 async function loadAdmin() { try { adminData = await rpc('garde_admin_overview'); loadPhotos(); render(); } catch {} }
+async function loadJournal(more) {
+  if (journal.loading) return;
+  journal.loading = true;
+  try {
+    const r = await rpc('garde_admin_journal', {
+      p_before: more ? journal.next : null, p_category: journal.category || null,
+      p_actor: journal.actor || null, p_search: journal.search.trim() || null, p_limit: 50,
+    });
+    journal.items = more ? [...(journal.items || []), ...r.items] : r.items;
+    journal.next = r.next;
+    render();
+  } catch {} finally { journal.loading = false; }
+}
 async function loadIdeas() { try { ideas = await rpc('garde_idea_list'); render(); } catch {} }
 
 // ---------- Encart publicitaire ----------
@@ -957,6 +976,7 @@ function adminHtml() {
       <div class="row-btns">
         ${a.is_root ? '' : `<button class="${a.active ? 'on-btn' : 'off-btn'}" data-act="aactive" data-id="${a.id}">${a.active ? '✅ Actif' : '⛔ Inactif'}</button>`}
         ${a.is_root ? '' : `<button data-act="aadmin" data-id="${a.id}">${a.is_admin ? 'Retirer admin' : 'Rendre admin'}</button>`}
+        <button data-act="jactor" data-id="${a.id}">📜 Journal</button>
       </div>
     </div>`;
   const circleCard = c => {
@@ -969,15 +989,80 @@ function adminHtml() {
       <div class="actions" style="margin-top:4px"><button class="link" style="color:var(--bad)" data-act="acdelete" data-c="${c.id}">Supprimer le cercle</button></div>
     </div>`;
   };
-  return `<section class="card"><h3>🛡️ Administration</h3>
+  const subs = [['accounts', '👤 Comptes'], ['circles', '👥 Cercles'], ['journal', '📜 Journal'], ['ad', '📣 Encart']];
+  const head = `<section class="card"><h3>🛡️ Administration</h3>
       <div class="stats"><div><b>${st.familles}</b>familles</div><div><b>${st.nounous}</b>nounous</div><div><b>${st.gardes_confirmees_30j}</b>gardes (30 j)</div></div>
-    </section>
-    <section class="card"><h3>👤 Comptes (${adminData.accounts.length})</h3>
+      <div class="subtabs">${subs.map(([k, l]) => `<button class="${adminSub === k ? 'sel' : ''}" data-act="asub" data-sub="${k}">${l}</button>`).join('')}</div>
+    </section>`;
+  if (adminSub === 'circles') return head + `<section class="card"><h3>👥 Cercles (${adminData.circles.length})</h3>${adminData.circles.map(circleCard).join('') || '<p class="mu">Aucun cercle.</p>'}</section>`;
+  if (adminSub === 'journal') return head + journalHtml();
+  if (adminSub === 'ad') return head + adAdminHtml();
+  return head + `<section class="card"><h3>👤 Comptes (${adminData.accounts.length})</h3>
       <input id="afilter" placeholder="🔎 Rechercher un nom ou un e-mail" value="${esc(adminFilter)}" style="width:100%">
       ${accounts.map(accRow).join('') || '<p class="mu">Aucun compte.</p>'}
-    </section>
-    <section class="card"><h3>👥 Cercles (${adminData.circles.length})</h3>${adminData.circles.map(circleCard).join('') || '<p class="mu">Aucun cercle.</p>'}</section>
-    ${adAdminHtml()}`;
+    </section>`;
+}
+
+// ---------- Journal des actions (admin) ----------
+const ACTIONS = {
+  'connexion': '🔑 Connexion',
+  'compte.creation': '🆕 Création du compte', 'compte.consentement': '📜 Acceptation des conditions', 'compte.nom': '✏️ Changement de nom',
+  'compte.photo': '📷 Photo de profil',
+  'creneau.ajout': '➕ Créneau ajouté', 'creneau.modification': '✏️ Créneau modifié', 'creneau.suppression': '🗑️ Créneau retiré',
+  'creneau.recurrence': '🔁 Créneaux récurrents',
+  'garde.validation': '👉 Validation', 'garde.confirmation': '✅ Garde confirmée', 'garde.retrait': '↩️ Validation retirée',
+  'garde.annulation': '❌ Garde annulée', 'garde.positionnement': '🙋 Positionnement',
+  'cercle.creation': '👥 Cercle créé', 'cercle.renommage': '✏️ Cercle renommé', 'cercle.retrait_membre': '🚪 Membre retiré',
+  'cercle.depart': '🚪 Départ du cercle', 'cercle.suppression': '🗑️ Cercle supprimé',
+  'invitation.creation': '🔗 Invitation créée', 'invitation.acceptation': '💌 Invitation acceptée', 'invitation.annulation': '🚫 Invitation annulée',
+  'admin.activation': '✅ Compte réactivé', 'admin.desactivation': '⛔ Compte désactivé', 'admin.droits_donnes': '🛡️ Droits d\'admin donnés',
+  'admin.droits_retires': '🛡️ Droits d\'admin retirés', 'admin.renommage': '✏️ Compte renommé', 'admin.photo': '📷 Photo changée',
+  'admin.cercle_renommage': '✏️ Cercle renommé', 'admin.cercle_ajout': '➕ Ajout à un cercle', 'admin.cercle_retrait': '🚪 Retrait d\'un cercle',
+  'admin.cercle_suppression': '🗑️ Cercle supprimé', 'admin.encart': '📣 Encart modifié', 'admin.idee_suppression': '🗑️ Idée supprimée',
+  'systeme.relance': '⏰ Relance automatique', 'systeme.purge': '🧹 Purge automatique',
+};
+const CATEGORIES = [['', 'Toutes les actions'], ['connexion', '🔑 Connexions'], ['compte', '👤 Comptes'], ['creneau', '📅 Créneaux'],
+  ['garde', '🔒 Gardes'], ['cercle', '👥 Cercles'], ['invitation', '🔗 Invitations'], ['admin', '🛡️ Administration'], ['systeme', '⚙️ Système']];
+const DETAIL_LABELS = { role: 'rôle', invitation: 'avec invitation', creneau: 'créneau', enfants: 'enfants', tarif: 'tarif (€/h)', repas: 'repas inclus',
+  jour: 'jour', besoin: 'besoin', dispo: 'dispo', invite_par: 'invité(e) par', ancien: 'ancien nom', membre: 'membre', expire: 'expire le',
+  jours_semaine: 'jours', modifies: 'jours modifiés', ignores: 'jours ignorés', methode: 'méthode', supprimee: 'photo retirée',
+  image: 'image', lien: 'lien', auteur: 'auteur', raison: 'raison', cgu: 'CGU', privacy: 'confidentialité',
+  gardes: 'gardes', creneaux: 'créneaux', notifications: 'notifications', invitations: 'invitations', journal: 'journal' };
+function detailValue(k, v) {
+  if (v === true) return 'oui';
+  if (v === false) return 'non';
+  if (k === 'jours_semaine' && Array.isArray(v)) return v.map(n => ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'][n - 1]).join(', ');
+  if (k === 'jour' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return fr(v);
+  if (k === 'expire') return frShort(v);
+  if (k === 'methode') return { motdepasse: 'mot de passe', google: 'Google', lien: 'lien reçu par e-mail' }[v] || v;
+  return String(v);
+}
+function journalHtml() {
+  const accs = [...adminData.accounts].sort(byLabel);
+  const filters = `<section class="card"><h3>📜 Journal des actions</h3>
+    <p class="note">Toutes les actions importantes, non modifiables, conservées 1 an.</p>
+    <div class="jfilters">
+      <select id="jcat">${CATEGORIES.map(([k, l]) => `<option value="${k}" ${journal.category === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select id="jactor"><option value="">Tout le monde</option>${accs.map(a => `<option value="${a.id}" ${journal.actor === a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select>
+      <input id="jsearch" placeholder="🔎 Rechercher (nom, cercle, date…)" value="${esc(journal.search)}">
+      <button data-act="jsearch">Rechercher</button>
+    </div></section>`;
+  if (!journal.items) return filters + '<p class="mu">Chargement du journal…</p>';
+  if (!journal.items.length) return filters + '<p class="mu">Aucune action ne correspond.</p>';
+  let html = '', lastDay = '';
+  for (const it of journal.items) {
+    const d = new Date(it.ts), day = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    if (day !== lastDay) { html += `<div class="day-h">${day}</div>`; lastDay = day; }
+    const det = Object.entries(it.details || {}).filter(([k, v]) => !['partner_id', 'invitation_id'].includes(k) && v !== null && v !== '')
+      .map(([k, v]) => `${DETAIL_LABELS[k] || k} : ${esc(detailValue(k, v))}`).join(' · ');
+    html += `<div class="jrow ${it.is_admin_action ? 'adm' : ''} ${it.action.split('.')[0]}">
+      <span class="jt">${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+      <div class="jb"><b>${ACTIONS[it.action] || esc(it.action)}</b>${it.object_label ? ` — ${esc(it.object_label)}` : ''}
+        <small>par ${it.actor_id ? `<button class="link jwho" data-act="jactor" data-id="${it.actor_id}">${esc(it.actor_label || '?')}</button>` : esc(it.actor_label || 'Système')}${it.actor_role ? ` (${it.actor_role})` : ''}${it.is_admin_action ? ' <span class="role-chip admin">admin</span>' : ''}</small>
+        ${det ? `<small class="jd">${det}</small>` : ''}</div>
+    </div>`;
+  }
+  return filters + `<section class="card">${html}${journal.next ? '<div class="actions"><button data-act="jmore">Charger plus</button></div>' : ''}</section>`;
 }
 
 function adAdminHtml() {
@@ -1034,6 +1119,15 @@ document.addEventListener('touchend', e => {
 });
 
 // ---------- Événements ----------
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'jcat') { journal.category = t.value; journal.items = null; render(); loadJournal(); }
+  if (t.id === 'jactor') { journal.actor = t.value; journal.items = null; render(); loadJournal(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'jsearch') { e.preventDefault(); journal.items = null; render(); loadJournal(); }
+});
+
 document.addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]');
   if (!f) return;
@@ -1055,6 +1149,7 @@ document.addEventListener('input', e => {
   if (t.id === 'cname') circleDraft = t.value;
   if (t.id === 'afilter') { adminFilter = t.value; const pos = t.selectionStart; render(); const n = $('#afilter'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
   if (t.dataset.aname) nameDrafts[t.dataset.aname] = t.value;
+  if (t.id === 'jsearch') journal.search = t.value;
   if (t.dataset.cname) nameDrafts['c' + t.dataset.cname] = t.value;
   if (t.id === 'adlink') {
     adDraft = { ...(adDraft || {}), link: t.value.trim() };
@@ -1231,6 +1326,15 @@ document.addEventListener('click', async e => {
       try { await navigator.clipboard.writeText(d.text); toast('Copié !'); } catch { prompt('Copie ce texte :', d.text); }
       return;
     // --- administration
+    case 'asub':
+      adminSub = d.sub; window.scrollTo(0, 0);
+      if (adminSub === 'journal' && !journal.items) loadJournal();
+      return render();
+    case 'jactor':
+      adminSub = 'journal'; journal.actor = d.id; journal.items = null; window.scrollTo(0, 0); render();
+      return loadJournal();
+    case 'jsearch': journal.items = null; render(); return loadJournal();
+    case 'jmore': return loadJournal(true);
     case 'arename': {
       const acc = adminData.accounts.find(x => x.id === d.id);
       await adminCall('garde_admin_rename', { p_id: d.id, p_label: nameDrafts[d.id] ?? acc.label }, '💾 Nom enregistré');

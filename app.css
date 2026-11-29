@@ -238,3 +238,18 @@ a.ad-slot.ad-on, div.ad-slot.ad-on { height: auto; border: 0; background: none; 
 .role-chip.urg { background: #ffe0b2; color: #b23c00; }
 .popup.urgent { background: #e65100; } .popup.need { background: var(--accent); }
 .notif.urgent { color: #b23c00; }
+/* Console admin : sous-onglets et journal */
+.subtabs { display: flex; gap: 6px; margin-top: 12px; overflow-x: auto; }
+.subtabs button { flex: none; border-radius: 18px; padding: 6px 12px; font-size: 13px; }
+.subtabs button.sel { background: var(--accent); color: #fff; border-color: var(--accent); }
+.jfilters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jfilters select, .jfilters input { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-width: 0; }
+.jfilters input { grid-column: 1 / 2; }
+.jrow { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.jrow .jt { color: var(--muted); font-size: 12px; min-width: 38px; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.jrow .jb { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.jrow small { display: block; color: var(--muted); font-size: 12px; }
+.jrow small.jd { color: var(--ink); opacity: .75; }
+.jrow.adm { background: #f3f6ff; border-radius: 8px; padding-left: 6px; padding-right: 6px; }
+.jrow.garde b { color: var(--ok); } .jrow.systeme b { color: var(--muted); }
+.jwho { padding: 0; font-size: 12px; }

@@ -1,5 +1,5 @@
 -- =====================================================================
---  ✨ Magic Babysitt — script Supabase (v6 : comptes, cercles, alertes de besoins)
+--  ✨ Magic Babysitt — script Supabase (v7 : comptes, cercles, alertes, journal des actions)
 --  Installation : les 3 lignes de supabase-install.sql (SQL Editor > Run).
 --  Rejouable sans perte de données. La 1re exécution supprime l'ancien modèle
 --  à codes d'accès (v1 à v4) : remise à zéro unique, prévue pour cette version.
@@ -166,8 +166,40 @@ create table if not exists garde_idea_votes (
   primary key (idea_id, profile_id)
 );
 
+-- Journal des actions : qui, quoi, quand, sur quel objet. Jamais modifiable (sauf purge après 1 an).
+create table if not exists garde_audit (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  actor_id uuid,                  -- pas de clé étrangère : le journal survit à la suppression d'un compte
+  actor_label text,               -- nom (ou e-mail) au moment de l'action ; « Système » pour les tâches planifiées
+  actor_role text,
+  is_admin_action boolean not null default false,
+  action text not null,           -- catégorie.action, ex. garde.confirmation
+  object_type text,
+  object_id text,
+  object_label text,
+  details jsonb
+);
+create index if not exists garde_audit_at on garde_audit (id desc);
+create index if not exists garde_audit_actor on garde_audit (actor_id, id desc);
+create index if not exists garde_audit_action on garde_audit (action, id desc);
+
+create or replace function garde_audit_guard() returns trigger
+language plpgsql as $$
+begin
+  if coalesce(current_setting('garde.audit_purge', true), '') <> 'on' then
+    raise exception 'Le journal des actions ne peut pas être modifié';
+  end if;
+  return case when tg_op = 'DELETE' then old else null end;
+end $$;
+drop trigger if exists garde_audit_readonly on garde_audit;
+create trigger garde_audit_readonly before update or delete on garde_audit for each row execute function garde_audit_guard();
+drop trigger if exists garde_audit_no_truncate on garde_audit;
+create trigger garde_audit_no_truncate before truncate on garde_audit for each statement execute function garde_audit_guard();
+
 -- Personne n'accède directement aux tables : tout passe par les fonctions ci-dessous.
 alter table garde_config enable row level security;
+alter table garde_audit enable row level security;
 alter table garde_profiles enable row level security;
 alter table garde_admins enable row level security;
 alter table garde_consents enable row level security;
@@ -292,6 +324,22 @@ language sql security definer set search_path = public as $$
   delete from garde_notifs where ts < now() - interval '90 days';
   insert into garde_notifs (recipient_id, type, day, text) values (p_to, p_type, p_day, p_text);
 $$;
+
+-- Écrire dans le journal (l'auteur est la personne connectée, ou « Système » pour les tâches planifiées)
+create or replace function garde_log(p_action text, p_object_type text default null, p_object_id text default null,
+  p_object_label text default null, p_details jsonb default null, p_admin boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare p garde_profiles;
+begin
+  select * into p from garde_profiles where id = auth.uid();
+  insert into garde_audit (actor_id, actor_label, actor_role, is_admin_action, action, object_type, object_id, object_label, details)
+  values (auth.uid(), coalesce(p.label, garde_auth_email(auth.uid()), case when auth.uid() is null then 'Système' end),
+          p.role, p_admin, p_action, p_object_type, p_object_id, p_object_label, p_details);
+end $$;
+
+-- Garde « famille ↔ nounou » pour le libellé d'un objet du journal
+create or replace function garde_pair_label(fam uuid, nan uuid) returns text
+language sql stable security definer set search_path = public as $$ select garde_label(fam) || ' ↔ ' || garde_label(nan) $$;
 
 create or replace function garde_check_date(p_date date) returns void
 language plpgsql stable as $$
@@ -568,6 +616,8 @@ begin
   insert into garde_circle_members (circle_id, profile_id, invited_by) values (i.circle_id, me.id, i.created_by)
   on conflict do nothing;
   update garde_invites set used_by = me.id, used_at = now() where id = i.id;
+  perform garde_log('invitation.acceptation', 'cercle', i.circle_id::text, (select name from garde_circles where id = i.circle_id),
+    jsonb_build_object('role', i.role, 'invite_par', garde_label(i.created_by), 'invitation_id', i.id));
   if i.created_by is not null and i.created_by <> me.id then
     perform garde_notify(i.created_by, 'circle', null, me.label || ' a rejoint le cercle « ' ||
       (select name from garde_circles where id = i.circle_id) || ' » grâce à ton invitation.');
@@ -603,6 +653,8 @@ begin
     insert into garde_circles (name, created_by) values ('🏠 Les nounous de ' || lbl, me.id) returning id into c;
     insert into garde_circle_members (circle_id, profile_id) values (c, me.id);
   end if;
+  perform garde_log('compte.creation', 'compte', me.id::text, lbl,
+    jsonb_build_object('role', p_role, 'invitation', coalesce(p_invite, '') <> '', 'cgu', v ->> 'cgu', 'privacy', v ->> 'privacy'));
   return garde_session();
 end $$;
 
@@ -616,6 +668,7 @@ begin
   end if;
   insert into garde_consents (profile_id, doc, version) values (me.id, 'cgu', v ->> 'cgu'), (me.id, 'privacy', v ->> 'privacy')
   on conflict do nothing;
+  perform garde_log('compte.consentement', 'compte', me.id::text, me.label, v);
   return garde_session();
 end $$;
 
@@ -624,6 +677,7 @@ language plpgsql security definer set search_path = public as $$
 declare me garde_profiles := garde_me();
 begin
   update garde_profiles set label = garde_clean_name(p_label, 'Nom') where id = me.id;
+  perform garde_log('compte.nom', 'compte', me.id::text, garde_label(me.id), jsonb_build_object('ancien', me.label));
   return garde_session();
 end $$;
 
@@ -714,6 +768,8 @@ begin
     raise exception 'Image invalide ou trop lourde';
   end if;
   update garde_profiles set photo = p_photo, photo_v = photo_v + 1 where id = target;
+  perform garde_log(case when target <> me.id then 'admin.photo' else 'compte.photo' end, 'compte', target::text, garde_label(target),
+    jsonb_build_object('supprimee', p_photo is null), target <> me.id);
   return true;
 end $$;
 
@@ -728,6 +784,12 @@ begin
   r := garde_apply_slot(me, p_date, p_slot, p_start, p_end, p_kids, p_rate, p_meal, p_phone, p_address);
   if r = 'locked' then raise exception 'Tu as validé une garde ce jour-là : retire ta validation d''abord.'; end if;
   if r = 'created' and p_date >= garde_today() then perform garde_notify_new_needs(me, array[p_date]); end if;
+  if r <> 'same' then
+    perform garde_log(case when r = 'created' then 'creneau.ajout' when p_slot is null then 'creneau.suppression' else 'creneau.modification' end,
+      'jour', p_date::text, garde_fr_date(p_date),
+      case when p_slot is null then null else (select jsonb_build_object('creneau', garde_slot_text(slot, start_min, end_min),
+        'enfants', kids, 'tarif', rate, 'repas', meal) from garde_slots where profile_id = me.id and day = p_date) end);
+  end if;
   return garde_state();
 end $$;
 
@@ -751,6 +813,9 @@ begin
     end if;
   end loop;
   perform garde_notify_new_needs(me, created);   -- une seule notification groupée
+  perform garde_log('creneau.recurrence', 'periode', p_from::text || '/' || p_to::text, garde_fr_date(d_from) || ' → ' || garde_fr_date(p_to),
+    jsonb_build_object('jours_semaine', p_weekdays, 'creneau', case when p_slot is null then 'effacement' when p_slot = 'custom'
+      then garde_slot_text(p_slot, p_start, p_end) else garde_slot_label(p_slot) end, 'modifies', n_changed, 'ignores', n_locked));
   return garde_state() || jsonb_build_object('result', jsonb_build_object('changed', n_changed, 'locked', n_locked));
 end $$;
 
@@ -796,6 +861,9 @@ begin
         || garde_terms(b.kids, b.rate, b.meal) || ' — ' || garde_label(fam) || ' avec ' || garde_label(nan) || '.';
     perform garde_notify(fam, 'confirmed', p_date, msg);
     perform garde_notify(nan, 'confirmed', p_date, msg);
+    perform garde_log('garde.confirmation', 'garde', b.id::text, garde_pair_label(fam, nan),
+      jsonb_build_object('jour', p_date, 'creneau', garde_slot_text(b.slot, b.start_min, b.end_min), 'enfants', b.kids, 'tarif', b.rate,
+                         'repas', b.meal, 'partner_id', p.id));
     for x in delete from garde_bookings where day = p_date and family_id = fam and nanny_id <> nan returning * loop
       if x.lock_nanny then
         perform garde_notify(x.nanny_id, 'unlock', p_date, garde_label(fam) || ' a confirmé avec une autre nounou le ' || garde_fr_date(p_date) || '.');
@@ -811,6 +879,8 @@ begin
   else
     perform garde_notify(p.id, 'lock', p_date, me.label || ' a validé le ' || garde_fr_date(p_date)
       || ' (' || garde_slot_text(b.slot, b.start_min, b.end_min) || garde_terms(b.kids, b.rate, b.meal) || ') avec toi. À toi de verrouiller !');
+    perform garde_log('garde.validation', 'garde', b.id::text, garde_pair_label(fam, nan),
+      jsonb_build_object('jour', p_date, 'creneau', garde_slot_text(b.slot, b.start_min, b.end_min), 'partner_id', p.id));
   end if;
   return garde_state();
 end $$;
@@ -828,6 +898,9 @@ begin
     return garde_state();
   end if;
   delete from garde_bookings where id = b.id;
+  perform garde_log(case when b.lock_family and b.lock_nanny then 'garde.annulation' else 'garde.retrait' end, 'garde', b.id::text,
+    garde_pair_label(b.family_id, b.nanny_id),
+    jsonb_build_object('jour', p_date, 'creneau', garde_slot_text(b.slot, b.start_min, b.end_min), 'partner_id', p_partner));
   if b.lock_family and b.lock_nanny then
     perform garde_notify(p_partner, 'cancel', p_date, '❌ ANNULATION : ' || me.label || ' a annulé la garde confirmée du '
       || garde_fr_date(p_date) || ' (' || garde_slot_text(b.slot, b.start_min, b.end_min) || ').');
@@ -871,6 +944,10 @@ begin
     -- élargissement : la nouvelle dispo englobe l'ancienne, les validations en cours restent valables
     update garde_slots set slot = sl, start_min = s, end_min = e where profile_id = me.id and day = p_date;
   end if;
+  perform garde_log('garde.positionnement', 'jour', p_date::text, garde_pair_label(p_family, me.id),
+    jsonb_build_object('jour', p_date, 'besoin', garde_slot_text(fs.slot, fs.start_min, fs.end_min), 'partner_id', p_family,
+                       'dispo', case when ns.profile_id is null then 'créée' when garde_covers(fs.start_min, fs.end_min, ns.start_min, ns.end_min)
+                                     then 'inchangée' else 'élargie' end));
   return garde_lock(p_date, p_family);
 end $$;
 
@@ -892,19 +969,32 @@ begin
     perform garde_notify(s.profile_id, 'urgent', s.day, '⚠️ Ton besoin du ' || garde_fr_date(s.day) || ' ('
       || garde_slot_text(s.slot, s.start_min, s.end_min) || ') n''a pas encore de nounou confirmée : les nounous de tes cercles ont été relancées.');
     update garde_slots set reminded_at = now() where profile_id = s.profile_id and day = s.day;
+    perform garde_log('systeme.relance', 'jour', s.day::text, s.label || ' — ' || garde_fr_date(s.day),
+      jsonb_build_object('creneau', garde_slot_text(s.slot, s.start_min, s.end_min), 'partner_id', s.profile_id));
     n := n + 1;
   end loop;
   return n;
 end $$;
 
 -- Tâche planifiée : durées de conservation (politique de confidentialité)
-create or replace function garde_cron_purge() returns void
-language sql security definer set search_path = public as $$
-  delete from garde_bookings where day < garde_today() - 730;
-  delete from garde_slots where day < garde_today() - 730;
-  delete from garde_notifs where ts < now() - interval '90 days';
-  delete from garde_invites where expires_at < now() - interval '30 days';
-$$;
+drop function if exists garde_cron_purge();
+create or replace function garde_cron_purge() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare nb int; ns int; nn int; ni int; na int;
+begin
+  delete from garde_bookings where day < garde_today() - 730; get diagnostics nb = row_count;
+  delete from garde_slots where day < garde_today() - 730; get diagnostics ns = row_count;
+  delete from garde_notifs where ts < now() - interval '90 days'; get diagnostics nn = row_count;
+  delete from garde_invites where expires_at < now() - interval '30 days'; get diagnostics ni = row_count;
+  perform set_config('garde.audit_purge', 'on', true);
+  delete from garde_audit where at < now() - interval '1 year'; get diagnostics na = row_count;
+  perform set_config('garde.audit_purge', 'off', true);
+  if nb + ns + nn + ni + na > 0 then
+    perform garde_log('systeme.purge', null, null, null,
+      jsonb_build_object('gardes', nb, 'creneaux', ns, 'notifications', nn, 'invitations', ni, 'journal', na));
+  end if;
+  return jsonb_build_object('gardes', nb, 'creneaux', ns, 'notifications', nn, 'invitations', ni, 'journal', na);
+end $$;
 
 do $$ begin
   create extension if not exists pg_cron;
@@ -958,6 +1048,7 @@ begin
   end if;
   insert into garde_circles (name, created_by) values (garde_clean_name(p_name, 'Nom du cercle'), me.id) returning id into c;
   insert into garde_circle_members (circle_id, profile_id) values (c, me.id);
+  perform garde_log('cercle.creation', 'cercle', c::text, (select name from garde_circles where id = c));
   return garde_circles();
 end $$;
 
@@ -966,6 +1057,8 @@ language plpgsql security definer set search_path = public as $$
 declare me garde_profiles := garde_me();
 begin
   perform garde_require_circle_family(me, p_circle);
+  perform garde_log('cercle.renommage', 'cercle', p_circle::text, garde_clean_name(p_name, 'Nom du cercle'),
+    jsonb_build_object('ancien', (select name from garde_circles where id = p_circle)));
   update garde_circles set name = garde_clean_name(p_name, 'Nom du cercle') where id = p_circle;
   return garde_circles();
 end $$;
@@ -980,6 +1073,8 @@ begin
   delete from garde_circle_members where circle_id = p_circle and profile_id = p_profile;
   if not found then raise exception 'Ce membre ne fait pas partie du cercle'; end if;
   select name into cname from garde_circles where id = p_circle;
+  perform garde_log('cercle.retrait_membre', 'cercle', p_circle::text, cname,
+    jsonb_build_object('membre', garde_label(p_profile), 'partner_id', p_profile));
   perform garde_notify(p_profile, 'circle', null, me.label || ' t''a retiré(e) du cercle « ' || cname || ' ».');
   perform garde_drop_orphan_pending(p_profile);
   return garde_circles();
@@ -988,16 +1083,18 @@ end $$;
 -- Quitter un cercle (un cercle sans famille est supprimé)
 create or replace function garde_circle_leave(p_circle int) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare me garde_profiles := garde_me(); m uuid;
+declare me garde_profiles := garde_me(); m uuid; cname text := (select name from garde_circles where id = p_circle);
 begin
   delete from garde_circle_members where circle_id = p_circle and profile_id = me.id;
   if not found then raise exception 'Tu ne fais pas partie de ce cercle'; end if;
+  perform garde_log('cercle.depart', 'cercle', p_circle::text, cname);
   if not exists (select 1 from garde_circle_members cm join garde_profiles p on p.id = cm.profile_id
                  where cm.circle_id = p_circle and p.role = 'famille') then
     for m in delete from garde_circle_members where circle_id = p_circle returning profile_id loop
       perform garde_drop_orphan_pending(m);
     end loop;
     delete from garde_circles where id = p_circle;
+    perform garde_log('cercle.suppression', 'cercle', p_circle::text, cname, jsonb_build_object('raison', 'plus aucune famille'));
   end if;
   perform garde_drop_orphan_pending(me.id);
   return garde_circles();
@@ -1016,6 +1113,8 @@ begin
   tok := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
   insert into garde_invites (token_hash, circle_id, role, created_by, expires_at)
   values (encode(sha256(convert_to(tok, 'UTF8')), 'hex'), p_circle, p_role, me.id, exp);
+  perform garde_log('invitation.creation', 'cercle', p_circle::text, (select name from garde_circles where id = p_circle),
+    jsonb_build_object('role', p_role, 'expire', exp));
   return jsonb_build_object('token', tok, 'expires_at', exp, 'role', p_role,
                             'circle', (select name from garde_circles where id = p_circle));
 end $$;
@@ -1028,6 +1127,7 @@ begin
   if not found then raise exception 'Invitation introuvable'; end if;
   perform garde_require_circle_family(me, c);
   update garde_invites set revoked_at = now() where id = p_id and used_at is null;
+  perform garde_log('invitation.annulation', 'cercle', c::text, (select name from garde_circles where id = c), jsonb_build_object('invitation_id', p_id));
   return garde_circles();
 end $$;
 
@@ -1125,10 +1225,13 @@ end $$;
 
 create or replace function garde_idea_delete(p_id int) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare me garde_profiles := garde_me();
+declare me garde_profiles := garde_me(); i garde_ideas;
 begin
-  delete from garde_ideas where id = p_id and (author_id = me.id or garde_is_admin(me.id));
+  delete from garde_ideas where id = p_id and (author_id = me.id or garde_is_admin(me.id)) returning * into i;
   if not found then raise exception 'Tu ne peux supprimer que tes propres idées'; end if;
+  if i.author_id <> me.id then
+    perform garde_log('admin.idee_suppression', 'idee', i.id::text, left(i.text, 80), jsonb_build_object('auteur', garde_label(i.author_id)), true);
+  end if;
   return garde_idea_list();
 end $$;
 
@@ -1168,6 +1271,8 @@ begin
   if not p_active and garde_is_root(p_id) then raise exception 'L''administrateur principal ne peut pas être désactivé'; end if;
   if c.active = p_active then return garde_admin_overview(); end if;
   update garde_profiles set active = p_active where id = p_id;
+  perform garde_log(case when p_active then 'admin.activation' else 'admin.desactivation' end, 'compte', p_id::text, c.label,
+    jsonb_build_object('partner_id', p_id), true);
   if not p_active then
     for b in delete from garde_bookings where day >= garde_today() and (family_id = p_id or nanny_id = p_id) returning * loop
       other := case when b.family_id = p_id then b.nanny_id else b.family_id end;
@@ -1195,6 +1300,8 @@ begin
     if garde_is_root(p_id) then raise exception 'L''administrateur principal est défini dans la configuration du serveur'; end if;
     delete from garde_admins where profile_id = p_id;
   end if;
+  perform garde_log(case when p_admin then 'admin.droits_donnes' else 'admin.droits_retires' end, 'compte', p_id::text, garde_label(p_id),
+    jsonb_build_object('partner_id', p_id), true);
   return garde_admin_overview();
 end $$;
 
@@ -1202,6 +1309,8 @@ create or replace function garde_admin_rename(p_id uuid, p_label text) returns j
 language plpgsql security definer set search_path = public as $$
 begin
   perform garde_require_admin();
+  perform garde_log('admin.renommage', 'compte', p_id::text, garde_clean_name(p_label, 'Nom'),
+    jsonb_build_object('ancien', garde_label(p_id), 'partner_id', p_id), true);
   update garde_profiles set label = garde_clean_name(p_label, 'Nom') where id = p_id;
   return garde_admin_overview();
 end $$;
@@ -1210,6 +1319,8 @@ create or replace function garde_admin_circle_rename(p_circle int, p_name text) 
 language plpgsql security definer set search_path = public as $$
 begin
   perform garde_require_admin();
+  perform garde_log('admin.cercle_renommage', 'cercle', p_circle::text, garde_clean_name(p_name, 'Nom du cercle'),
+    jsonb_build_object('ancien', (select name from garde_circles where id = p_circle)), true);
   update garde_circles set name = garde_clean_name(p_name, 'Nom du cercle') where id = p_circle;
   return garde_admin_overview();
 end $$;
@@ -1219,6 +1330,8 @@ language plpgsql security definer set search_path = public as $$
 begin
   perform garde_require_admin();
   insert into garde_circle_members (circle_id, profile_id, invited_by) values (p_circle, p_id, auth.uid()) on conflict do nothing;
+  perform garde_log('admin.cercle_ajout', 'cercle', p_circle::text, (select name from garde_circles where id = p_circle),
+    jsonb_build_object('membre', garde_label(p_id), 'partner_id', p_id), true);
   return garde_admin_overview();
 end $$;
 
@@ -1227,6 +1340,8 @@ language plpgsql security definer set search_path = public as $$
 begin
   perform garde_require_admin();
   delete from garde_circle_members where circle_id = p_circle and profile_id = p_id;
+  perform garde_log('admin.cercle_retrait', 'cercle', p_circle::text, (select name from garde_circles where id = p_circle),
+    jsonb_build_object('membre', garde_label(p_id), 'partner_id', p_id), true);
   perform garde_drop_orphan_pending(p_id);
   return garde_admin_overview();
 end $$;
@@ -1236,6 +1351,7 @@ language plpgsql security definer set search_path = public as $$
 declare m uuid;
 begin
   perform garde_require_admin();
+  perform garde_log('admin.cercle_suppression', 'cercle', p_circle::text, (select name from garde_circles where id = p_circle), null, true);
   for m in delete from garde_circle_members where circle_id = p_circle returning profile_id loop
     perform garde_drop_orphan_pending(m);
   end loop;
@@ -1262,12 +1378,54 @@ begin
   end if;
   insert into garde_config (key, value) values ('ad_v', '1')
   on conflict (key) do update set value = (garde_config.value::int + 1)::text, updated = now();
+  perform garde_log('admin.encart', 'encart', null, null,
+    jsonb_build_object('image', case when p_image is null then 'inchangée' when p_image = '' then 'retirée' else 'nouvelle' end,
+                       'lien', case when p_link is null then null else nullif(trim(p_link), '') end), true);
   return garde_ad_meta() || jsonb_build_object('image', (select value from garde_config where key = 'ad_image'));
+end $$;
+
+-- ---------------------------------------------------------------------
+--  8 bis. Journal des actions : connexions et consultation par les admins
+-- ---------------------------------------------------------------------
+-- Appelée par l'appli juste après une connexion (mot de passe, lien de confirmation, Google)
+create or replace function garde_log_login(p_method text) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Connexion requise' using errcode = '28000'; end if;
+  if exists (select 1 from garde_audit where actor_id = auth.uid() and action = 'connexion' and at > now() - interval '10 minutes') then
+    return false;
+  end if;
+  perform garde_log('connexion', 'compte', auth.uid()::text, null,
+    jsonb_build_object('methode', case when p_method in ('motdepasse', 'google', 'lien') then p_method else 'autre' end));
+  return true;
+end $$;
+
+-- Consultation (admins) : du plus récent au plus ancien, par pages de 50 ; filtres catégorie, personne, recherche
+create or replace function garde_admin_journal(p_before bigint default null, p_category text default null,
+  p_actor uuid default null, p_search text default null, p_limit int default 50) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare lim int := least(greatest(coalesce(p_limit, 50), 1), 200); res jsonb;
+begin
+  perform garde_require_admin();
+  select jsonb_build_object('items', coalesce(jsonb_agg(x order by x.id desc), '[]'),
+                            'next', case when count(*) = lim then min(x.id) end)
+  into res from (
+    select a.id, (extract(epoch from a.at) * 1000)::bigint as ts, a.actor_id, a.actor_label, a.actor_role, a.is_admin_action,
+           a.action, a.object_type, a.object_id, a.object_label, a.details
+    from garde_audit a
+    where (p_before is null or a.id < p_before)
+      and (p_category is null or a.action = p_category or a.action like p_category || '.%')
+      and (p_actor is null or a.actor_id = p_actor or a.details ->> 'partner_id' = p_actor::text or a.object_id = p_actor::text)
+      and (coalesce(trim(p_search), '') = '' or (coalesce(a.actor_label, '') || ' ' || coalesce(a.object_label, '') || ' ' || a.action
+           || ' ' || coalesce(a.details::text, '')) ilike '%' || trim(p_search) || '%')
+    order by a.id desc limit lim) x;
+  return res;
 end $$;
 
 -- ---------------------------------------------------------------------
 --  9. Droits : seules les fonctions de l'appli sont appelables, par un utilisateur connecté
 -- ---------------------------------------------------------------------
+revoke all on table garde_audit from anon, authenticated;
 revoke all on table garde_config, garde_profiles, garde_admins, garde_consents, garde_circles, garde_circle_members,
   garde_invites, garde_slots, garde_bookings, garde_notifs, garde_push_subs, garde_ideas, garde_idea_votes
   from anon, authenticated;
@@ -1292,7 +1450,8 @@ grant execute on function
   garde_ad(), garde_idea_list(), garde_idea_add(text), garde_idea_vote(int), garde_idea_delete(int),
   garde_admin_overview(), garde_admin_set_active(uuid, boolean), garde_admin_set_admin(uuid, boolean),
   garde_admin_rename(uuid, text), garde_admin_circle_rename(int, text), garde_admin_circle_add(int, uuid),
-  garde_admin_circle_remove(int, uuid), garde_admin_circle_delete(int), garde_admin_set_ad(text, text)
+  garde_admin_circle_remove(int, uuid), garde_admin_circle_delete(int), garde_admin_set_ad(text, text),
+  garde_log_login(text), garde_admin_journal(bigint, text, uuid, text, int)
   to authenticated;
 grant execute on function garde_invite_preview(text) to anon;   -- aperçu d'invitation avant connexion
 
