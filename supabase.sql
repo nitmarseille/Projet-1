@@ -1,5 +1,5 @@
 -- =====================================================================
---  ✨ Magic Babysitt — script Supabase (v7 : comptes, cercles, alertes, journal des actions)
+--  ✨ Magic Babysitt — script Supabase (v8 : comptes, cercles, alertes, journal, RGPD)
 --  Installation : les 3 lignes de supabase-install.sql (SQL Editor > Run).
 --  Rejouable sans perte de données. La 1re exécution supprime l'ancien modèle
 --  à codes d'accès (v1 à v4) : remise à zéro unique, prévue pour cette version.
@@ -133,6 +133,12 @@ create table if not exists garde_bookings (    -- validation d'une paire famille
   unique (day, family_id, nanny_id)
 );
 create index if not exists garde_bookings_nanny on garde_bookings (nanny_id, day);
+-- Suppression d'un compte : ses gardes passées restent chez l'autre partie (« Compte supprimé »)
+alter table garde_bookings alter column family_id drop not null, alter column nanny_id drop not null;
+alter table garde_bookings drop constraint if exists garde_bookings_family_id_fkey;
+alter table garde_bookings add constraint garde_bookings_family_id_fkey foreign key (family_id) references garde_profiles (id) on delete set null;
+alter table garde_bookings drop constraint if exists garde_bookings_nanny_id_fkey;
+alter table garde_bookings add constraint garde_bookings_nanny_id_fkey foreign key (nanny_id) references garde_profiles (id) on delete set null;
 alter table garde_slots add column if not exists reminded_at timestamptz;   -- famille : alerte « moins de 48 h » déjà envoyée
 
 create table if not exists garde_notifs (
@@ -190,7 +196,7 @@ begin
   if coalesce(current_setting('garde.audit_purge', true), '') <> 'on' then
     raise exception 'Le journal des actions ne peut pas être modifié';
   end if;
-  return case when tg_op = 'DELETE' then old else null end;
+  return case when tg_op = 'DELETE' then old else new end;   -- autorisé : purge ou anonymisation
 end $$;
 drop trigger if exists garde_audit_readonly on garde_audit;
 create trigger garde_audit_readonly before update or delete on garde_audit for each row execute function garde_audit_guard();
@@ -567,7 +573,9 @@ create or replace function garde_session() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare p garde_profiles; v jsonb := garde_legal_versions(); missing jsonb;
 begin
-  if auth.uid() is null then raise exception 'Connexion requise' using errcode = '28000'; end if;
+  if auth.uid() is null or not exists (select 1 from auth.users where id = auth.uid()) then
+    raise exception 'Connexion requise' using errcode = '28000';   -- compte supprimé : la session tombe
+  end if;
   select * into p from garde_profiles where id = auth.uid();
   if found then
     select coalesce(jsonb_agg(d.key), '[]') into missing from jsonb_each_text(v) d
@@ -697,8 +705,8 @@ begin
     'slots', jsonb_build_object('sortie', garde_slot_label('sortie'), 'soiree', garde_slot_label('soiree'), 'complete', garde_slot_label('complete')),
     'vapid', garde_vapid_public(),
     'ad', garde_ad_meta(),
-    -- partenaires visibles (cercle commun), plus ceux de mon historique de gardes
-    'partners', coalesce((
+    -- partenaires visibles (cercle commun), plus ceux de mon historique de gardes ; « deleted » = compte supprimé
+    'partners', jsonb_build_object('deleted', jsonb_build_object('label', 'Compte supprimé', 'pv', 0, 'active', false)) || coalesce((
       select jsonb_object_agg(p.id, jsonb_build_object('label', p.label, 'pv', p.photo_v, 'active', p.active and garde_share_circle(me.id, p.id)))
       from garde_profiles p
       where p.role = orole
@@ -727,7 +735,7 @@ begin
     'bookings', coalesce((
       select jsonb_agg(jsonb_build_object(
         'day', b.day,
-        'partner', case me.role when 'famille' then b.nanny_id else b.family_id end,
+        'partner', coalesce((case me.role when 'famille' then b.nanny_id else b.family_id end)::text, 'deleted'),
         'slot', b.slot, 's', b.start_min, 'e', b.end_min, 'kids', b.kids, 'rate', b.rate, 'meal', b.meal,
         'mine', case me.role when 'famille' then b.lock_family else b.lock_nanny end,
         'theirs', case me.role when 'famille' then b.lock_nanny else b.lock_family end,
@@ -1236,6 +1244,101 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+--  7 bis. RGPD : export de mes données, suppression de mon compte
+--  (accessibles même à un compte désactivé)
+-- ---------------------------------------------------------------------
+create or replace function garde_me_any() returns garde_profiles
+language plpgsql security definer set search_path = public as $$
+declare c garde_profiles;
+begin
+  if auth.uid() is null then raise exception 'Connexion requise' using errcode = '28000'; end if;
+  select * into c from garde_profiles where id = auth.uid();
+  if not found then raise exception 'Profil à créer' using errcode = 'MB001'; end if;
+  return c;
+end $$;
+
+create or replace function garde_export_my_data() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_profiles := garde_me_any(); u record; res jsonb;
+begin
+  select id, email, created_at, last_sign_in_at, email_confirmed_at into u from auth.users where id = me.id;
+  res := jsonb_build_object(
+    'export', jsonb_build_object('application', 'Magic Babysitt', 'date', now(), 'format', 'JSON'),
+    'compte', jsonb_build_object('id', me.id, 'email', u.email, 'cree_le', u.created_at, 'email_confirme_le', u.email_confirmed_at,
+                                 'derniere_connexion', u.last_sign_in_at, 'admin', garde_is_admin(me.id)),
+    'profil', to_jsonb(me),
+    'consentements', coalesce((select jsonb_agg(to_jsonb(c) - 'profile_id' order by c.accepted_at) from garde_consents c where c.profile_id = me.id), '[]'),
+    'cercles', coalesce((select jsonb_agg(jsonb_build_object('cercle', ci.name, 'rejoint_le', m.joined_at, 'invite_par', garde_label(m.invited_by)) order by ci.name)
+                         from garde_circle_members m join garde_circles ci on ci.id = m.circle_id where m.profile_id = me.id), '[]'),
+    'invitations_creees', coalesce((select jsonb_agg(jsonb_build_object('cercle', (select name from garde_circles where id = i.circle_id), 'role', i.role,
+                         'creee_le', i.created_at, 'expire_le', i.expires_at, 'utilisee_le', i.used_at, 'utilisee_par', garde_label(i.used_by),
+                         'annulee_le', i.revoked_at) order by i.created_at) from garde_invites i where i.created_by = me.id), '[]'),
+    'creneaux', coalesce((select jsonb_agg(to_jsonb(sl) - 'profile_id' order by sl.day) from garde_slots sl where sl.profile_id = me.id), '[]'),
+    'gardes', coalesce((select jsonb_agg(jsonb_build_object('jour', b.day, 'famille', coalesce(garde_label(b.family_id), 'Compte supprimé'),
+                         'nounou', coalesce(garde_label(b.nanny_id), 'Compte supprimé'), 'creneau', garde_slot_text(b.slot, b.start_min, b.end_min),
+                         'enfants', b.kids, 'tarif', b.rate, 'repas', b.meal, 'validee_famille', b.lock_family, 'validee_nounou', b.lock_nanny) order by b.day)
+                         from garde_bookings b where b.family_id = me.id or b.nanny_id = me.id), '[]'),
+    'notifications', coalesce((select jsonb_agg(jsonb_build_object('date', n.ts, 'type', n.type, 'texte', n.text, 'lue', n.read) order by n.ts)
+                         from garde_notifs n where n.recipient_id = me.id), '[]'),
+    'appareils_notifies', coalesce((select jsonb_agg(jsonb_build_object('service', split_part(ps.endpoint, '/', 3), 'derniere_activite', ps.last_seen))
+                         from garde_push_subs ps where ps.profile_id = me.id), '[]'),
+    'idees', coalesce((select jsonb_agg(jsonb_build_object('texte', i.text, 'date', i.created_at)) from garde_ideas i where i.author_id = me.id), '[]'),
+    'votes', coalesce((select jsonb_agg(jsonb_build_object('idee', i.text)) from garde_idea_votes v join garde_ideas i on i.id = v.idea_id
+                         where v.profile_id = me.id), '[]'),
+    'journal_de_mes_actions', coalesce((select jsonb_agg(jsonb_build_object('date', a.at, 'action', a.action, 'objet', a.object_label, 'details', a.details - 'partner_id') order by a.id)
+                         from garde_audit a where a.actor_id = me.id), '[]'));
+  perform garde_log('compte.export', 'compte', me.id::text, me.label);
+  return res;
+end $$;
+
+-- Suppression définitive de mon compte
+create or replace function garde_delete_account(p_confirm text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare me garde_profiles := garde_me_any(); b garde_bookings; other uuid; c int; m uuid;
+begin
+  if upper(trim(coalesce(p_confirm, ''))) <> 'SUPPRIMER' then raise exception 'Pour confirmer, écris SUPPRIMER'; end if;
+
+  -- 1. gardes à venir : annulées, l'autre partie est prévenue
+  for b in delete from garde_bookings where day >= garde_today() and (family_id = me.id or nanny_id = me.id) returning * loop
+    other := case when b.family_id = me.id then b.nanny_id else b.family_id end;
+    continue when other is null;
+    if b.lock_family and b.lock_nanny then
+      perform garde_notify(other, 'cancel', b.day, '❌ ANNULATION : ' || me.label || ' a supprimé son compte. La garde du '
+        || garde_fr_date(b.day) || ' (' || garde_slot_text(b.slot, b.start_min, b.end_min) || ') est annulée.');
+    elsif (b.family_id = other and b.lock_family) or (b.nanny_id = other and b.lock_nanny) then
+      perform garde_notify(other, 'unlock', b.day, me.label || ' a supprimé son compte : la proposition du ' || garde_fr_date(b.day) || ' est retirée.');
+    end if;
+  end loop;
+
+  -- 2. cercles dont je suis la dernière famille : supprimés
+  if me.role = 'famille' then
+    for c in select cm.circle_id from garde_circle_members cm where cm.profile_id = me.id
+             and not exists (select 1 from garde_circle_members o join garde_profiles p on p.id = o.profile_id
+                             where o.circle_id = cm.circle_id and o.profile_id <> me.id and p.role = 'famille') loop
+      for m in delete from garde_circle_members where circle_id = c and profile_id <> me.id returning profile_id loop
+        perform garde_notify(m, 'circle', null, 'Le cercle « ' || (select name from garde_circles where id = c) || ' » a été supprimé (plus aucune famille).');
+        perform garde_drop_orphan_pending(m);
+      end loop;
+      delete from garde_circles where id = c;
+    end loop;
+  end if;
+
+  -- 3. journal : nom remplacé par « Compte supprimé »
+  perform set_config('garde.audit_purge', 'on', true);
+  update garde_audit set actor_label = 'Compte supprimé' where actor_id = me.id;
+  update garde_audit set object_label = replace(object_label, me.label, 'Compte supprimé') where object_label like '%' || me.label || '%';
+  update garde_audit set details = replace(details::text, me.label, 'Compte supprimé')::jsonb where details::text like '%' || me.label || '%';
+  perform set_config('garde.audit_purge', 'off', true);
+  insert into garde_audit (actor_id, actor_label, actor_role, action, object_type, object_id)
+  values (me.id, 'Compte supprimé', me.role, 'compte.suppression', 'compte', me.id::text);
+
+  -- 4. suppression du compte : profil, créneaux, notifications, cercles, idées… ; gardes passées anonymisées
+  delete from auth.users where id = me.id;
+  delete from garde_bookings where family_id is null and nanny_id is null;
+  return true;
+end $$;
+
+-- ---------------------------------------------------------------------
 --  8. Administration (droits d'admin en plus d'un profil famille ou nounou)
 -- ---------------------------------------------------------------------
 create or replace function garde_admin_overview() returns jsonb
@@ -1451,7 +1554,8 @@ grant execute on function
   garde_admin_overview(), garde_admin_set_active(uuid, boolean), garde_admin_set_admin(uuid, boolean),
   garde_admin_rename(uuid, text), garde_admin_circle_rename(int, text), garde_admin_circle_add(int, uuid),
   garde_admin_circle_remove(int, uuid), garde_admin_circle_delete(int), garde_admin_set_ad(text, text),
-  garde_log_login(text), garde_admin_journal(bigint, text, uuid, text, int)
+  garde_log_login(text), garde_admin_journal(bigint, text, uuid, text, int),
+  garde_export_my_data(), garde_delete_account(text)
   to authenticated;
 grant execute on function garde_invite_preview(text) to anon;   -- aperçu d'invitation avant connexion
 

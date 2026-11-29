@@ -288,3 +288,5 @@ a.ad-slot.ad-on, div.ad-slot.ad-on { height: auto; border: 0; background: none; 
   .ptable th:nth-child(5), .ptable td:nth-child(5) { display: table-cell !important; }
   .page .parties div, .declare { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+.rgpd { margin-top: 16px; padding: 12px; border-radius: 12px; background: var(--bg); text-align: left; }
+.rgpd .row-btns { margin-top: 6px; justify-content: flex-start; }

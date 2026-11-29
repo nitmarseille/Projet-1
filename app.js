@@ -15,7 +15,7 @@ const NS = ENV === 'uat' ? 'mbuat-' : 'mb-';   // stockage du téléphone sépar
 const BADGE = ENV === 'uat' ? '<span class="env-badge">UAT</span>' : '';
 const APP = 'Magic Babysitt';
 const APP_URL = location.origin + location.pathname.replace(/index\.html$/, '');
-const LEGAL = { mentions: 'legal/mentions-legales.html', cgu: 'legal/cgu.html', privacy: 'legal/confidentialite.html' };
+const LEGAL = { mentions: 'legal/mentions-legales.html', cgu: 'legal/cgu.html', privacy: 'legal/confidentialite.html', help: 'aide.html' };
 const CIRCLE_SUGGESTIONS = ['👯 Les copains', '🏫 École ', '🏘️ Quartier ', '☀️ Centre aéré', '🧸 Crèche', '⚽ Club de sport'];
 
 const PRESETS = { sortie: [1050, 1170], soiree: [1170, 1410], complete: [1050, 1410] };  // minutes depuis minuit
@@ -307,7 +307,7 @@ async function loadPhotos() {
   if (loadingPhotos || !S) return;
   const want = {};
   want[S.me.id] = S.me.pv;
-  Object.entries(S.partners).forEach(([id, p]) => want[id] = p.pv);
+  Object.entries(S.partners).forEach(([id, p]) => { if (id !== 'deleted') want[id] = p.pv; });
   (circles || []).forEach(c => c.members.forEach(m => want[m.id] = m.pv));
   (adminData?.accounts || []).forEach(a => want[a.id] = a.pv);
   const ids = Object.entries(want).filter(([id, pv]) => (photos[id]?.pv ?? 0) !== pv).map(([id]) => id);
@@ -461,7 +461,7 @@ function render() {
   slide = '';
 }
 
-const legalLinks = () => `<a href="${LEGAL.mentions}" target="_blank">Mentions légales</a> · <a href="${LEGAL.cgu}" target="_blank">Conditions d'utilisation</a> · <a href="${LEGAL.privacy}" target="_blank">Confidentialité</a>`;
+const legalLinks = () => `<a href="${LEGAL.help}" target="_blank">❓ Aide</a> · <a href="${LEGAL.mentions}" target="_blank">Mentions légales</a> · <a href="${LEGAL.cgu}" target="_blank">Conditions d'utilisation</a> · <a href="${LEGAL.privacy}" target="_blank">Confidentialité</a>`;
 
 function inviteBox() {
   const inv = invite.preview;
@@ -528,7 +528,9 @@ function renderOnboarding(app) {
 function renderDisabled(app) {
   app.innerHTML = `<div class="auth"><div class="box"><div class="logo">⛔</div><h2>Compte désactivé</h2>
     <p class="sub">Ce compte a été désactivé par un administrateur. Contacte la famille qui t'a invité(e) ou l'administrateur de l'appli.</p>
-    <div class="links"><button class="link" data-act="logout-now">Se déconnecter</button></div></div></div>`;
+    <div class="row-btns" style="justify-content:center"><button data-act="export">📦 Exporter mes données</button><button class="danger" data-act="delete-account">🗑️ Supprimer mon compte</button></div>
+    <div class="links"><button class="link" data-act="logout-now">Se déconnecter</button></div></div>
+    <div class="legal-links">${legalLinks()}</div></div>`;
 }
 
 function mainHtml(unread) {
@@ -1002,6 +1004,7 @@ function daySheet(date) {
     tovalidate: `<button class="primary" data-act="lock" data-partner="${r.id}">🔒 Valider</button>`,
     match: `<button class="primary" data-act="lock" data-partner="${r.id}">🔒 Valider</button>`,
   }[r.st] || (!fam && !iLocked && ['noslot', 'partial', 'nomatch'].includes(r.st) ? position(r.id) : ''));
+  const btnFor = r => r.id === 'deleted' ? '' : btn(r);
   const changed = draftChanged(dr, mine);
   const myConf = S.bookings.some(b => b.day === date && b.mine && b.theirs);
   const urgentBox = fam
@@ -1022,7 +1025,7 @@ function daySheet(date) {
           ${!fam ? `<small>${[kidsTxt(r.kids), r.rate != null ? `💶 ${price(r.rate)}` : '', r.meal ? '🍽️ repas inclus' : ''].filter(Boolean).join(' · ')}</small>` : ''}
           ${contactLine(date, r)}
           <div class="pst">${txt[r.st]}</div></div>
-        ${btn(r)}
+        ${btnFor(r)}
       </div>`).join('') : `<p class="mu">Personne pour l'instant.</p>`}
     <div class="actions"><button data-act="close">Fermer</button></div>`;
 }
@@ -1052,6 +1055,11 @@ function profileSheet() {
       <button data-act="rename">✏️ Changer mon nom</button>
       <button data-act="photo" data-id="">📷 ${photos[S.me.id]?.photo ? 'Changer' : 'Ajouter'} ma photo</button>
       ${photos[S.me.id]?.photo ? '<button data-act="photo-del">Retirer la photo</button>' : ''}
+    </div>
+    <div class="rgpd">
+      <b>🔒 Mes données</b>
+      <p class="note">Récupère toutes tes données dans un fichier, ou supprime définitivement ton compte.</p>
+      <div class="row-btns"><button data-act="export">📦 Exporter mes données</button><button class="link" style="color:var(--bad)" data-act="delete-account">🗑️ Supprimer mon compte</button></div>
     </div>
     <p class="legal-foot">${legalLinks()}</p>
     <div class="actions" style="justify-content:center"><button data-act="close">Fermer</button><button class="danger" data-act="logout">Se déconnecter</button></div>
@@ -1288,6 +1296,40 @@ document.addEventListener('click', async e => {
       if (tab === 'admin') loadAdmin();
       return render();
     case 'profile': sheet = { type: 'profile' }; return render();
+    case 'export': {
+      if (busy) return;
+      busy = true;
+      try {
+        const data = await rpc('garde_export_my_data');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        a.download = `magic-babysitt-mes-donnees-${iso(new Date())}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        toast('📦 Tes données ont été téléchargées');
+      } catch {} finally { busy = false; }
+      return;
+    }
+    case 'delete-account': {
+      const answer = prompt(`⚠️ Suppression DÉFINITIVE de ton compte.
+
+• Tes gardes à venir seront annulées (les personnes concernées seront prévenues).
+• Tes gardes passées resteront chez l'autre partie sous le nom « Compte supprimé ».
+• Ton profil, tes créneaux, ta photo, tes notifications et tes idées seront effacés.
+• Les cercles dont tu es la dernière famille seront supprimés.
+
+Pense à exporter tes données avant si tu veux les garder.
+
+Écris SUPPRIMER pour confirmer :`);
+      if (answer === null) return;
+      try { await rpc('garde_delete_account', { p_confirm: answer }); } catch { return; }
+      await sb.auth.signOut({ scope: 'local' });
+      ['tab', 'photos', 'seen', 'ad', 'invite'].forEach(k => store.del(NS + k));
+      authMode = 'sent';
+      authMsg = '🗑️ Ton compte a été supprimé. Merci d\'avoir utilisé Magic Babysitt.';
+      view = 'auth'; sheet = null; render();
+      return;
+    }
     case 'rename': {
       const n = prompt('Ton nom affiché :', S.me.label);
       if (n && n.trim() !== S.me.label) { try { SESS = await rpc('garde_profile_rename', { p_label: n }); toast('✏️ Nom modifié'); await refresh(); } catch {} }
