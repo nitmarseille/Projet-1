@@ -13,6 +13,8 @@ Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun v
 - **Admin** : droits en plus d'un compte famille ou nounou. L'admin principal est défini par une ligne SQL hors du dépôt (`garde_config.root_admin_email`) ; il peut nommer d'autres admins. Onglet 🛡️ : comptes (actif / inactif, admin, nom, photo), cercles, **journal des actions**, encart publicitaire.
 - **Journal des actions** (`garde_audit`) : connexions, créneaux, validations, retraits, annulations, positionnements, cercles, invitations, actions d'admin, tâches automatiques. Alimenté par les fonctions SQL, impossible à modifier (même pour le super-utilisateur, sauf la purge après 1 an), consultable par les admins avec filtres (catégorie, personne, recherche) et pagination.
 - **Pages légales** (`legal/`) : mentions légales, CGU, politique de confidentialité, acceptation obligatoire à l'inscription (version et date enregistrées).
+- **RGPD** : depuis le profil (même pour un compte désactivé), **exporter mes données** (fichier JSON) et **supprimer mon compte** (gardes à venir annulées avec notification, gardes passées conservées chez l'autre partie sous « Compte supprimé », nom retiré du journal).
+- **Aide** : `aide.html`, guide complet et FAQ de cas concrets, accessible depuis l'appli (lien « ❓ Aide »).
 
 ## Fonctionnalités
 

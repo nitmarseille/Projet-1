@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aide — Magic Babysitt</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="legal/legal.css">
+<style>
+  h1 { background: linear-gradient(90deg, #7c4dff, #ff5c8a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .toc { columns: 2; column-gap: 24px; font-size: 15px; padding-left: 18px; }
+  @media (max-width: 560px) { .toc { columns: 1; } }
+  .tip { background: #f0ebff; border-radius: 10px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
+  .warn { background: #fff3e0; border-radius: 10px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
+  details { border-top: 1px solid #e6e2f0; padding: 10px 0; }
+  details:last-of-type { border-bottom: 1px solid #e6e2f0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p, details ul { margin: 8px 0 0; }
+  .faq-h { margin-top: 22px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #7a7590; }
+  kbd { background: #f6f4fb; border: 1px solid #e6e2f0; border-radius: 4px; padding: 0 5px; font: inherit; font-size: 14px; }
+  .legend span { display: inline-block; margin: 2px 10px 2px 0; }
+  table td:first-child { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="./">← Retour à l'appli</a><a href="legal/cgu.html">Conditions d'utilisation</a><a href="legal/confidentialite.html">Confidentialité</a></nav>
+<article>
+<h1>✨ Guide de Magic Babysitt</h1>
+<div class="version">Tout ce qu'il faut savoir pour organiser la garde des enfants entre familles et nounous de confiance.</div>
+
+<ol class="toc">
+  <li><a href="#principe">Le principe</a></li>
+  <li><a href="#demarrer">Créer son compte</a></li>
+  <li><a href="#cercles">Les cercles de confiance</a></li>
+  <li><a href="#agenda">L'agenda</a></li>
+  <li><a href="#famille">Côté famille : poster un besoin</a></li>
+  <li><a href="#nounou">Côté nounou : se rendre disponible</a></li>
+  <li><a href="#validation">Valider, modifier, annuler une garde</a></li>
+  <li><a href="#urgent">Les besoins urgents</a></li>
+  <li><a href="#coordonnees">Téléphone et adresse</a></li>
+  <li><a href="#avenir">L'onglet « À venir »</a></li>
+  <li><a href="#recap">Récap du mois et pack PDF</a></li>
+  <li><a href="#notifications">Les notifications</a></li>
+  <li><a href="#idees">La boîte à idées</a></li>
+  <li><a href="#profil">Ton profil et tes données</a></li>
+  <li><a href="#appli">Installer l'appli sur ton téléphone</a></li>
+  <li><a href="#admin">Pour les administrateurs</a></li>
+  <li><a href="#faq">FAQ : cas concrets</a></li>
+</ol>
+
+<h2 id="principe">1. Le principe</h2>
+<p>Magic Babysitt est un <b>calendrier partagé</b> entre des <b>familles</b> et des <b>nounous</b> qui se font confiance :</p>
+<ul>
+  <li>chaque <b>famille</b> indique ses <b>besoins</b> de garde (un jour, un horaire, le nombre d'enfants, le tarif proposé…) ;</li>
+  <li>chaque <b>nounou</b> indique ses <b>disponibilités</b> ;</li>
+  <li>l'appli montre automatiquement <b>qui correspond à qui</b> ;</li>
+  <li>la garde est <b>confirmée quand les deux l'ont validée</b>.</li>
+</ul>
+<p>Tout se passe au sein de <b>cercles de confiance</b> (les copains, l'école, le quartier, le centre aéré…) : une famille ne voit que les nounous de ses cercles, une nounou ne voit que les besoins des familles de ses cercles.</p>
+<div class="tip">💡 Magic Babysitt organise les gardes : il n'emploie pas les nounous et ne fixe pas les tarifs. La famille reste l'employeur et s'occupe de la déclaration (Pajemploi, CESU).</div>
+
+<h2 id="demarrer">2. Créer son compte</h2>
+<h3>Tu es une famille</h3>
+<ol>
+  <li>Ouvre l'appli et touche <b>Créer un compte</b> : ton e-mail et un mot de passe (8 caractères minimum). Si le bouton <b>Continuer avec Google</b> est proposé, tu peux aussi l'utiliser.</li>
+  <li>Ouvre l'e-mail de confirmation reçu (pense à regarder dans les spams) et clique sur le lien.</li>
+  <li>Reviens dans l'appli, connecte-toi, choisis le <b>nom de ta famille</b> (c'est ce que verront les membres de tes cercles, par exemple « Famille Martin ») et accepte les conditions.</li>
+  <li>Un cercle personnel <b>« 🏠 Les nounous de Famille Martin »</b> est créé pour toi : tu peux y inviter tes nounous tout de suite.</li>
+</ol>
+<h3>Tu es une nounou</h3>
+<p>Tu ne peux t'inscrire qu'avec le <b>lien d'invitation</b> envoyé par une famille (par WhatsApp, SMS ou e-mail). Ouvre ce lien : l'appli t'indique quelle famille t'invite et dans quel cercle. Crée ton compte (ou connecte-toi si tu en as déjà un), choisis ton nom affiché, et tu rejoins le cercle.</p>
+<div class="warn">⚠️ <b>Un compte = une personne = un rôle.</b> Le rôle (famille ou nounou) est choisi à l'inscription et ne peut plus changer.</div>
+<h3>Mot de passe oublié</h3>
+<p>Sur l'écran de connexion, touche <b>Mot de passe oublié ?</b>, saisis ton e-mail, puis suis le lien reçu pour en choisir un nouveau.</p>
+
+<h2 id="cercles">3. Les cercles de confiance</h2>
+<p>L'onglet <b>👥 Cercles</b> liste tes cercles et leurs membres.</p>
+<ul>
+  <li><b>Toutes les familles d'un cercle le gèrent ensemble</b> : elles peuvent inviter des familles et des nounous, retirer un membre, renommer le cercle.</li>
+  <li>Une famille peut <b>créer autant de cercles</b> qu'elle veut (« 👯 Les copains », « 🏫 École Chave », « ☀️ Centre aéré »…). Les emojis sont les bienvenus.</li>
+  <li>Une personne peut appartenir à <b>plusieurs cercles</b> avec un seul compte et <b>un seul agenda</b>. Si une famille et une nounou partagent plusieurs cercles, elles n'apparaissent qu'une fois l'une pour l'autre.</li>
+</ul>
+<h3>Inviter quelqu'un</h3>
+<ol>
+  <li>Dans le cercle, touche <b>🧑‍🍼 Inviter une nounou</b> ou <b>👪 Inviter une famille</b>.</li>
+  <li>Envoie le lien tout de suite : <b>WhatsApp</b>, <b>SMS</b>, <b>e-mail</b> ou <b>Copier le lien</b>. Il ne s'affiche qu'une fois.</li>
+</ol>
+<p>Le lien est <b>personnel</b>, <b>valable 7 jours</b> et <b>utilisable une seule fois</b>. Les invitations en cours sont listées dans le cercle, et tu peux en annuler une. On sait toujours qui a invité qui.</p>
+<h3>Qui voit quoi ?</h3>
+<table>
+  <tr><th>Tu es…</th><th>Tu vois</th><th>Tu ne vois pas</th></tr>
+  <tr><td>Famille</td><td>Les disponibilités des nounous de tes cercles ; les membres de tes cercles</td><td>Les besoins des autres familles</td></tr>
+  <tr><td>Nounou</td><td>Les besoins des familles de tes cercles ; les familles de tes cercles</td><td>Les autres nounous (ni leurs noms, ni leurs dispos)</td></tr>
+</table>
+<h3>Retirer quelqu'un, quitter un cercle</h3>
+<p>Quand deux personnes ne partagent plus aucun cercle, leurs <b>propositions en attente sont retirées</b> (et elles sont prévenues), mais leurs <b>gardes déjà confirmées sont conservées</b>. Un cercle qui n'a plus aucune famille est supprimé.</p>
+
+<h2 id="agenda">4. L'agenda</h2>
+<p>L'onglet <b>📅 Agenda</b> montre le mois en cours. <b>Fais glisser</b> le calendrier vers la gauche ou la droite (ou utilise les flèches) pour changer de mois. Touche un jour pour l'ouvrir.</p>
+<h3>Les créneaux</h3>
+<table>
+  <tr><th>Créneau</th><th>Horaires</th></tr>
+  <tr><td>Sortie d'école</td><td>17h30 – 19h30</td></tr>
+  <tr><td>Soirée</td><td>19h30 – 23h30</td></tr>
+  <tr><td>Soirée complète</td><td>17h30 – 23h30</td></tr>
+  <tr><td>✏️ Créneau spécial</td><td>Les heures de ton choix (16 h maximum, la fin peut passer minuit, par exemple 20h – 1h)</td></tr>
+</table>
+<p>Une dispo <b>couvre</b> un besoin si ses heures l'englobent entièrement : une nounou dispo de 16h à 22h couvre un besoin de 17h30 à 19h30. Si les horaires se chevauchent seulement en partie, c'est une <b>correspondance partielle</b> (½) qu'on ne peut pas valider telle quelle.</p>
+<h3>Comprendre les cases</h3>
+<div class="legend">
+  <span>🟣/🟠 <b>étiquette</b> : ton propre créneau (Sortie, Soir, Tout, ou les heures)</span>
+  <span>🟩 <b>✓ 2</b> : 2 personnes correspondent</span>
+  <span>🟩 <b>🔒</b> + vignette : garde confirmée</span>
+  <span>🟨 <b>👉 À valider</b> : quelqu'un a validé, à toi de jouer</span>
+  <span>🟨 <b>⏳ Attente</b> : tu as validé, on attend l'autre</span>
+  <span>🟨 pointillés <b>½</b> : correspondance partielle</span>
+  <span>🟧 <b>⚠️ Urgent</b> : besoin dans moins de 48 h sans nounou</span>
+  <span><b>« 3 dispos » / « 2 besoins »</b> : ce qu'ont posté les autres ce jour-là</span>
+</div>
+<h3>Filtrer par personne</h3>
+<p>La barre de vignettes au-dessus du calendrier liste tes nounous (ou tes familles). Touche une vignette pour <b>n'afficher que cette personne</b> ; touche <b>✨ Tout le monde</b> pour revenir.</p>
+<h3>Les jours passés</h3>
+<p>Un jour passé reste <b>modifiable pendant 7 jours</b> (par exemple pour enregistrer après coup une garde improvisée). Au-delà, il est verrouillé.</p>
+<h3>Créneaux récurrents</h3>
+<p>Le bouton <b>🔁 Créneaux récurrents</b> remplit plusieurs semaines d'un coup : choisis les jours (L, M, M, J, V, S, D), le créneau, et la période (un an maximum). Tu peux aussi <b>effacer</b> des jours de la même façon. Les jours où tu as déjà validé une garde ne sont pas touchés.</p>
+
+<h2 id="famille">5. Côté famille : poster un besoin</h2>
+<p>Touche le jour, choisis le créneau, puis précise :</p>
+<ul>
+  <li><b>👶 Nombre d'enfants</b> (1 à 10) ;</li>
+  <li><b>💶 Tarif net proposé</b> en €/h (facultatif, mais utile à la nounou et au récap) ;</li>
+  <li><b>🍽️ Repas de la nounou inclus</b> : oui ou non ;</li>
+  <li><b>📞 Téléphone</b> et <b>📍 adresse de la garde</b> (voir <a href="#coordonnees">plus bas</a>).</li>
+</ul>
+<p>Puis touche <b>Enregistrer</b>. Tes dernières valeurs sont pré-remplies la fois suivante.</p>
+<p>Dès qu'un <b>nouveau besoin</b> est enregistré, <b>les nounous de tes cercles sont prévenues</b> (une seule notification pour un créneau récurrent). Modifier ensuite ce besoin ne renvoie pas d'alerte.</p>
+<p>Dans le panneau du jour, la liste <b>« Nounous de mes cercles disponibles ce jour »</b> montre chaque nounou avec son statut : 🎉 ça matche, partiel, déjà prise… Touche <b>🔒 Valider</b> pour en choisir une.</p>
+<div class="tip">💡 Tu peux valider <b>plusieurs nounous</b> pour le même besoin : <b>la première qui confirme obtient la garde</b>, et les autres sont prévenues automatiquement que ce n'est plus la peine.</div>
+
+<h2 id="nounou">6. Côté nounou : se rendre disponible</h2>
+<p>Touche un jour et choisis ta disponibilité (créneau type ou spécial), puis <b>Enregistrer</b>. Le panneau montre les <b>familles de tes cercles qui cherchent ce jour-là</b>, avec le nombre d'enfants, le tarif proposé et si le repas est inclus.</p>
+<h3>🙋 Je me positionne</h3>
+<p>Quand une famille a un besoin et que tu n'as pas (encore) de dispo qui le couvre, touche <b>🙋 Je me positionne</b> : en un seul geste, l'appli <b>crée ta dispo</b> (ou <b>l'élargit</b> si elle était trop courte) et <b>valide</b> la garde de ton côté. Il ne reste plus qu'à la famille de confirmer.</p>
+<p>Tu peux avoir <b>plusieurs gardes le même jour</b> si elles ne se chevauchent pas (par exemple une sortie d'école pour une famille et une soirée pour une autre).</p>
+
+<h2 id="validation">7. Valider, modifier, annuler une garde</h2>
+<ol>
+  <li>L'un valide (<b>🔒 Valider</b>) : l'autre reçoit « 👉 à toi de verrouiller ».</li>
+  <li>L'autre valide à son tour : la garde est <b>✅ confirmée</b>, les deux sont notifiés.</li>
+</ol>
+<ul>
+  <li><b>Retirer sa validation</b> (bouton <b>Retirer</b>) tant que l'autre n'a pas confirmé : l'autre est prévenu.</li>
+  <li><b>Annuler une garde confirmée</b> (bouton <b>Annuler</b>) : l'autre reçoit une <b>alerte d'annulation</b> (bandeau rouge à acquitter, notification persistante, vibration).</li>
+  <li>Une fois que tu as validé, tu ne peux plus changer les conditions de ton créneau (horaires, enfants, tarif, repas) : retire d'abord ta validation. Le <b>téléphone et l'adresse</b> restent modifiables à tout moment.</li>
+  <li>Si l'un modifie son créneau alors que l'autre avait validé, la validation de l'autre est retirée et il est prévenu.</li>
+</ul>
+
+<h2 id="urgent">8. Les besoins urgents (moins de 48 h)</h2>
+<ul>
+  <li>Un besoin qui commence <b>dans moins de 48 h</b> déclenche une alerte <b>« ⚠️ URGENT »</b> (notification prioritaire) chez les nounous des cercles de la famille.</li>
+  <li>Les nounous voient une carte <b>« Besoins urgents dans tes cercles »</b> en haut de l'agenda et de « À venir », avec le bouton <b>🙋 Je me positionne</b>.</li>
+  <li>La case du jour passe en orange.</li>
+  <li><b>Relance automatique</b> : si un besoin entre dans les 48 h sans nounou confirmée, les nounous sont relancées et la famille est prévenue (une seule fois).</li>
+</ul>
+
+<h2 id="coordonnees">9. Téléphone et adresse</h2>
+<p>La famille indique son téléphone et l'adresse de la garde sur le créneau. Pour protéger sa vie privée, la nounou ne les voit <b>que pour une garde confirmée</b>, et <b>seulement à partir du jour de la garde</b>. Avant, elle voit « visibles le jour de la garde ». Le jour J, le numéro s'appelle d'un toucher et l'adresse s'ouvre dans Google Maps.</p>
+
+<h2 id="avenir">10. L'onglet « À venir »</h2>
+<p>La liste de tout ce qui t'attend, mois par mois : gardes <b>confirmées</b>, <b>à valider</b> (un badge sur l'onglet indique combien), <b>en attente</b> de l'autre, et tes créneaux encore <b>sans garde</b>. Touche une carte pour ouvrir le jour.</p>
+
+<h2 id="recap">11. Récap du mois et pack PDF</h2>
+<p>Sous l'agenda, le <b>📊 Récap</b> du mois affiché donne le nombre de gardes confirmées, les heures et le montant (heures × tarif), par nounou ou par famille.</p>
+<p>Le bouton <b>📄 Pack administratif (PDF)</b> prépare un récapitulatif à imprimer ou enregistrer en PDF : choisis le mois et la personne (ou « tout le monde », une page par personne). Chaque page indique l'employeur et la personne salariée, le détail des gardes (dates, horaires, durée, tarif, montant), et un encadré <b>« Pour la déclaration (Pajemploi / CESU) »</b> : jours d'activité, heures, salaire horaire net, salaire net indicatif, repas fournis.</p>
+<p>Pour l'enregistrer : <b>🖨️ Enregistrer en PDF</b>, puis choisis « Enregistrer au format PDF » comme imprimante (sur iPhone : Partager → Imprimer → Partager).</p>
+<div class="warn">⚠️ Les montants sont <b>indicatifs</b> : ils ne tiennent pas compte des majorations (nuit, dimanche, jour férié), des congés payés, d'indemnités ou d'avantages en nature. La déclaration reste à la charge de la famille employeuse.</div>
+
+<h2 id="notifications">12. Les notifications</h2>
+<ul>
+  <li><b>Dans l'appli</b> : une bulle s'affiche quand quelque chose arrive, la cloche 🔔 indique le nombre de nouveautés, et la liste complète est sous le récap.</li>
+  <li><b>Sur le téléphone, appli fermée</b> : dans la carte « 📲 Appli &amp; notifications » en bas de l'agenda, touche <b>🔔 Activer les notifications</b> puis <b>Envoyer un test</b>. À faire sur chaque appareil.</li>
+</ul>
+<p>Tu es prévenu(e) : d'un nouveau besoin dans tes cercles (nounous), d'un besoin urgent, d'une validation à faire, d'une garde confirmée, d'une validation retirée, d'un créneau modifié par l'autre, d'une annulation, d'une arrivée dans tes cercles…</p>
+
+<h2 id="idees">13. La boîte à idées</h2>
+<p>L'onglet <b>💡 Idées</b> permet de proposer une amélioration en 200 caractères et de voter <b>+</b> pour les idées des autres (pas pour les siennes ; un second « + » retire le vote). Les idées sont <b>anonymes</b> : les autres voient seulement « Une famille » ou « Une nounou ».</p>
+
+<h2 id="profil">14. Ton profil et tes données</h2>
+<p>Touche ta vignette en haut à gauche :</p>
+<ul>
+  <li><b>✏️ Changer mon nom</b>, <b>📷 ajouter ou changer ma photo</b> ;</li>
+  <li><b>📦 Exporter mes données</b> : un fichier avec tout ce que l'appli sait de toi ;</li>
+  <li><b>🗑️ Supprimer mon compte</b> (définitif, il faut écrire SUPPRIMER) : tes gardes à venir sont annulées et les personnes concernées prévenues ; tes gardes passées restent chez l'autre sous le nom « Compte supprimé » (pour leurs déclarations) ; ton profil, tes créneaux et ta photo sont effacés ;</li>
+  <li><b>Se déconnecter</b>.</li>
+</ul>
+
+<h2 id="appli">15. Installer l'appli sur ton téléphone</h2>
+<ul>
+  <li><b>Android</b> : dans Chrome, menu <kbd>⋮</kbd> → « Installer l'appli » ou « Ajouter à l'écran d'accueil » (ou le bouton 📲 dans l'appli).</li>
+  <li><b>iPhone</b> : dans Safari, bouton Partager (carré avec une flèche) → « Sur l'écran d'accueil ». Ouvre ensuite l'appli depuis l'icône : c'est nécessaire pour recevoir les notifications sur iPhone.</li>
+</ul>
+
+<h2 id="admin">16. Pour les administrateurs</h2>
+<p>Les administrateurs ont un onglet <b>🛡️ Admin</b> en plus de leur compte famille ou nounou :</p>
+<ul>
+  <li><b>👤 Comptes</b> : nom, photo, e-mail, cercles ; <b>activer / désactiver</b> un compte (un compte désactivé ne peut plus utiliser l'appli, disparaît des listes, et ses gardes à venir sont annulées avec notification) ; <b>donner ou retirer les droits d'admin</b> (l'admin principal 👑 est fixé dans la configuration et ne peut pas être retiré) ;</li>
+  <li><b>👥 Cercles</b> : renommer, ajouter ou retirer un membre, supprimer un cercle ;</li>
+  <li><b>📜 Journal</b> : toutes les actions importantes (connexions, créneaux, validations, annulations, invitations, actions d'admin, relances…), non modifiables, conservées 1 an, avec filtres par catégorie, par personne et par mot-clé ;</li>
+  <li><b>📣 Encart</b> : image et lien de l'annonce affichée en haut de l'appli.</li>
+</ul>
+<p>Les droits d'admin ne donnent pas accès aux agendas : un admin famille ne voit toujours que les nounous de ses cercles.</p>
+
+<h2 id="faq">17. FAQ : cas concrets</h2>
+
+<div class="faq-h">Inscription et connexion</div>
+<details><summary>Je suis nounou et je n'arrive pas à créer de compte.</summary>
+<p>C'est normal : une nounou ne peut s'inscrire qu'avec le lien d'invitation d'une famille. Demande à une famille qui te fait confiance de t'inviter depuis son onglet 👥 Cercles, puis ouvre le lien reçu.</p></details>
+<details><summary>Je n'ai pas reçu l'e-mail de confirmation.</summary>
+<p>Regarde dans tes spams ou « Promotions ». Vérifie l'adresse saisie. Sinon, recommence l'inscription avec la même adresse un peu plus tard : un nouvel e-mail sera envoyé.</p></details>
+<details><summary>Le lien d'invitation affiche « déjà utilisé » ou « expiré ».</summary>
+<p>Un lien ne sert qu'une fois et dure 7 jours. Demande un nouveau lien à la famille : elle le crée en deux touchers.</p></details>
+<details><summary>J'ai déjà un compte et une autre famille m'envoie un lien.</summary>
+<p>Ouvre le lien : connecte-toi si besoin, puis touche <b>Rejoindre le cercle</b>. Tu gardes ton compte et ton agenda, tu as simplement un cercle de plus.</p></details>
+<details><summary>On m'a envoyé un lien « famille » alors que je suis nounou (ou l'inverse).</summary>
+<p>L'invitation ne peut pas être utilisée avec ton compte : le rôle ne change pas. Demande à la famille de recréer un lien du bon type (🧑‍🍼 nounou ou 👪 famille).</p></details>
+<details><summary>Je suis nounou mais aussi parent : puis-je avoir les deux rôles ?</summary>
+<p>Pas pour l'instant : un compte correspond à une seule personne et un seul rôle. Parles-en à l'administrateur de l'appli.</p></details>
+
+<div class="faq-h">Cercles</div>
+<details><summary>Je ne vois aucune nounou dans mon agenda.</summary>
+<p>Tu ne vois que les nounous de tes cercles. Invite tes nounous depuis 👥 Cercles, ou demande à une famille amie de t'inviter dans son cercle pour partager ses nounous.</p></details>
+<details><summary>Avec deux familles amies, on veut partager nos nounous.</summary>
+<p>L'une crée un cercle (par exemple « 👯 Les copains »), invite l'autre famille, puis chacune invite ses nounous dans ce cercle. Toutes les familles du cercle voient les nounous du cercle, et chaque nounou voit les besoins de toutes ces familles.</p></details>
+<details><summary>Ma nounou garde aussi pour une autre famille du cercle : cette famille voit-elle mes besoins ?</summary>
+<p>Non. Les familles ne voient jamais les besoins des autres familles. Dans l'onglet Cercles, elles voient seulement qui fait partie du cercle (pour pouvoir le gérer ensemble).</p></details>
+<details><summary>Mes enfants sont dans deux écoles : faut-il deux comptes ?</summary>
+<p>Non : un seul compte, deux cercles (un par école). Ton agenda reste unique.</p></details>
+<details><summary>Une nounou a quitté le cercle : que deviennent nos gardes ?</summary>
+<p>Les gardes déjà confirmées sont conservées. Les propositions en attente sont retirées, et vous êtes prévenus tous les deux.</p></details>
+
+<div class="faq-h">Créneaux et gardes</div>
+<details><summary>J'ai besoin de quelqu'un de 18h à 21h30.</summary>
+<p>Choisis <b>✏️ Créneau spécial</b> et saisis les heures. Une nounou disponible sur une plage qui englobe ces heures apparaîtra comme compatible.</p></details>
+<details><summary>La garde finit après minuit.</summary>
+<p>Avec un créneau spécial, mets par exemple de 20:00 à 01:00 : l'appli comprend que la fin est le lendemain (5 heures de garde).</p></details>
+<details><summary>Je ne vois que « ½ » avec une nounou.</summary>
+<p>Ses horaires ne couvrent qu'une partie de ton besoin. Elle peut toucher <b>🙋 Je me positionne</b> pour élargir sa dispo, ou vous pouvez ajuster vos horaires.</p></details>
+<details><summary>J'ai validé deux nounous pour le même soir : que se passe-t-il ?</summary>
+<p>La première qui confirme obtient la garde. L'autre est prévenue automatiquement que la famille a trouvé quelqu'un.</p></details>
+<details><summary>Je veux changer l'horaire d'une garde déjà confirmée.</summary>
+<p>Ouvre le jour et touche <b>Annuler</b> (l'autre reçoit une alerte d'annulation), modifie ton créneau, puis validez à nouveau. Préviens la personne de vive voix si possible.</p></details>
+<details><summary>Je me suis trompé(e) d'adresse ou de numéro après la confirmation.</summary>
+<p>Corrige-les directement dans le jour puis <b>Enregistrer</b> : la garde reste confirmée.</p></details>
+<details><summary>Tous les mercredis de l'année scolaire, j'ai besoin d'une sortie d'école.</summary>
+<p>Utilise <b>🔁 Créneaux récurrents</b> : coche M (mercredi), choisis « Sortie d'école », la période, puis Appliquer. Les nounous reçoivent une seule notification groupée.</p></details>
+<details><summary>J'ai oublié d'enregistrer une garde la semaine dernière.</summary>
+<p>Un jour passé reste modifiable 7 jours : ajoute le besoin et la dispo, puis validez tous les deux.</p></details>
+<details><summary>Une nounou peut-elle faire deux gardes le même soir ?</summary>
+<p>Oui si elles ne se chevauchent pas (17h30-19h30 chez une famille, puis 20h-23h chez une autre). Si elles se chevauchent, la seconde est refusée.</p></details>
+
+<div class="faq-h">Urgences</div>
+<details><summary>J'ai besoin de quelqu'un ce soir.</summary>
+<p>Ajoute ton besoin : comme il commence dans moins de 48 h, les nounous de tes cercles reçoivent une alerte ⚠️ URGENT. La première qui se positionne apparaît dans ton panneau du jour : il ne te reste qu'à valider.</p></details>
+<details><summary>Personne ne s'est proposé à 48 h de la garde.</summary>
+<p>L'appli relance automatiquement les nounous de tes cercles et te prévient. Pense aussi à élargir tes cercles ou à contacter directement tes nounous.</p></details>
+
+<div class="faq-h">Notifications</div>
+<details><summary>Je ne reçois pas les notifications sur mon téléphone.</summary>
+<p>Dans la carte « 📲 Appli &amp; notifications », active-les puis touche <b>Envoyer un test</b>. Vérifie que les notifications sont autorisées pour l'appli (ou le navigateur) dans les réglages du téléphone. Sur iPhone, l'appli doit être ajoutée à l'écran d'accueil et ouverte depuis l'icône.</p></details>
+<details><summary>J'ai changé de téléphone.</summary>
+<p>Connecte-toi sur le nouveau, puis réactive les notifications : elles sont activées appareil par appareil.</p></details>
+
+<div class="faq-h">Paiement et déclaration</div>
+<details><summary>Comment déclarer la garde sur Pajemploi ou le CESU ?</summary>
+<p>Ouvre le récap du mois, touche <b>📄 Pack administratif</b> et choisis la nounou : l'encadré « Pour la déclaration » donne les jours d'activité, les heures et le salaire net indicatif. Reporte-les sur pajemploi.urssaf.fr ou cesu.urssaf.fr en vérifiant les règles en vigueur.</p></details>
+<details><summary>Le montant du PDF ne correspond pas à ce que j'ai payé.</summary>
+<p>Le montant est indicatif : il multiplie les heures par le tarif saisi, sans majorations, congés payés ni avantages en nature. Une garde sans tarif est listée mais non comptée (signalée par *).</p></details>
+
+<div class="faq-h">Compte et données</div>
+<details><summary>Mon compte est « désactivé ».</summary>
+<p>Un administrateur l'a désactivé. Contacte la famille qui t'a invité(e) ou l'administrateur. Tu peux toujours exporter tes données ou supprimer ton compte depuis cet écran.</p></details>
+<details><summary>Je veux supprimer mon compte : que deviennent mes gardes ?</summary>
+<p>Tes gardes à venir sont annulées et les personnes concernées prévenues. Tes gardes passées restent chez l'autre partie sous le nom « Compte supprimé », pour qu'elle garde son historique (utile pour les déclarations). Exporte tes données avant si tu veux les conserver.</p></details>
+<details><summary>Qui peut voir mon e-mail ?</summary>
+<p>Seuls les administrateurs. Les autres membres voient uniquement ton nom affiché et ta photo.</p></details>
+</article>
+</main>
+</body>
+</html>
