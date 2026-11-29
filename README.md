@@ -13,8 +13,11 @@ Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun v
 | | |
 |---|---|
 | 📅 Calendrier | Créneaux : Sortie d'école (17h30–19h30), Soirée (19h30–23h30), Soirée complète (17h30–23h30), ou **créneau spécial** aux heures choisies (fin après minuit possible). Une dispo couvre un besoin si ses heures l'englobent. On glisse le calendrier à gauche / à droite pour changer de mois. Un jour passé reste modifiable 7 jours. |
-| 👶 Conditions | La famille indique le **nombre d'enfants** et le **tarif horaire proposé** ; la nounou les voit avant de valider. |
-| 📣 Annonces | Emplacement réservé en haut de l'écran pour de futures annonces du quartier (vide pour l'instant). |
+| 👶 Conditions | La famille indique le **nombre d'enfants**, le **tarif horaire proposé** et si le **repas de la nounou est inclus** ; la nounou les voit avant de valider. |
+| 📞 Coordonnées | La famille indique son **téléphone** et l'**adresse de la garde** ; la nounou ne les voit que pour une garde confirmée, **à partir du jour même**. Modifiables à tout moment sans remettre la garde en cause. |
+| 🗓️ À venir | Onglet listant les gardes confirmées, à valider, en attente, et ses créneaux encore sans garde. |
+| 💡 Idées | Onglet boîte à idées : propositions anonymes (200 caractères), votes « + » sur les idées des autres. Seul l'admin voit les auteurs. |
+| 📣 Annonces | Encart en haut de l'écran : l'admin y met une image et un lien (sinon emplacement vide). |
 | ⛔ Actif / inactif | Un compte désactivé ne peut plus se connecter, disparaît des listes ; ses gardes à venir sont annulées avec notification. |
 | 🧑‍🍼 Vignettes | Photo de profil (ou initiales) ; touche une vignette pour filtrer le calendrier sur cette personne. |
 | 🔒 Validation | Les deux côtés valident → garde confirmée. Une famille peut valider plusieurs nounous : la première qui confirme l'emporte, les autres sont prévenues. |

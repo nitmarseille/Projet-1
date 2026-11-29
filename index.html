@@ -159,6 +159,47 @@
   .login h2 { margin: 6px 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .login input { width: 100%; margin: 12px 0; text-align: center; font-size: 17px; }
   .login button { width: 100%; }
+  /* Onglets */
+  .tabs { display: flex; gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; margin-bottom: 12px; position: sticky; top: calc(58px + env(safe-area-inset-top)); z-index: 4; box-shadow: 0 2px 8px #0000000d; }
+  .tabs button { flex: 1; border: 0; background: none; padding: 9px 4px; font-size: 14px; border-radius: 9px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .tabs button.sel { background: var(--accentbg); color: var(--accent); }
+  .tabs b { background: var(--bad); color: #fff; border-radius: 9px; font-size: 11px; padding: 0 6px; margin-left: 4px; }
+  /* À venir */
+  .ev { background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 10px; display: flex; gap: 12px; border-left: 5px solid var(--line); cursor: pointer; }
+  .ev.confirmed { border-left-color: var(--ok); } .ev.pending, .ev.tovalidate { border-left-color: var(--warn); } .ev.open { border-left-color: var(--need); }
+  .ev .date { text-align: center; min-width: 46px; }
+  .ev .date b { display: block; font-size: 22px; line-height: 1; }
+  .ev .date span { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .ev .body { flex: 1; min-width: 0; }
+  .ev .body .who { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .ev .body small { display: block; color: var(--muted); }
+  .ev .st { font-size: 13px; font-weight: 600; margin-top: 2px; }
+  .ev.confirmed .st { color: var(--ok); } .ev.pending .st, .ev.tovalidate .st { color: var(--warn); } .ev.open .st { color: var(--muted); }
+  .contact { margin-top: 8px; background: var(--okbg); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+  .contact a { color: var(--ink); font-weight: 600; }
+  .contact.wait { background: var(--bg); color: var(--muted); }
+  .day-h { font-size: 13px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; margin: 16px 0 8px; }
+  /* Idées */
+  .idea-form textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; resize: vertical; min-height: 70px; }
+  .idea-form .row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .idea { background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 10px; display: flex; gap: 12px; align-items: flex-start; }
+  .idea .txt { flex: 1; min-width: 0; word-wrap: break-word; }
+  .idea small { display: block; color: var(--muted); margin-top: 4px; }
+  .vote { min-width: 56px; font-weight: 800; color: var(--accent); border-color: #d9ccff; }
+  .vote.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .vote:disabled { opacity: 1; color: var(--muted); border-color: var(--line); background: var(--bg); cursor: default; }
+  /* Formulaire : repas, coordonnées */
+  .pill { border-radius: 20px; padding: 7px 12px; }
+  .pill.on { background: var(--okbg); border-color: #bfe6cd; color: var(--ok); font-weight: 600; }
+  .contact-form { display: grid; gap: 8px; margin: 4px 0 12px; }
+  .contact-form label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .note { font-size: 12px; color: var(--muted); }
+  /* Encart publicitaire */
+  a.ad-slot.ad-on, div.ad-slot.ad-on { height: auto; border: 0; background: none; padding: 0; overflow: hidden; position: relative; display: block; }
+  .ad-slot.ad-on img { width: 100%; max-height: 160px; object-fit: cover; border-radius: 12px; display: block; }
+  .ad-slot .ad-tag { position: absolute; top: 6px; right: 6px; background: #000a; color: #fff; font-size: 10px; padding: 1px 6px; border-radius: 6px; }
+  .ad-admin .preview { margin: 8px 0; }
+  .ad-admin input { width: 100%; margin: 6px 0; }
   .env-badge { display: inline-block; background: #ff8f00; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .05em; padding: 2px 7px; border-radius: 6px; margin-left: 6px; vertical-align: 2px; -webkit-text-fill-color: #fff; }
   .loading { text-align: center; margin-top: 30vh; color: var(--muted); }
   .toast { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; display: none; z-index: 40; max-width: calc(100% - 32px); }
@@ -230,6 +271,11 @@ let focus = null;          // partenaire sélectionné dans la barre de vignette
 let slide = '';            // animation du calendrier après un glissement
 let busy = false, loadingPhotos = false;
 let installEvt = null, pushOn = false, pushChecked = false, uploadTarget = null;
+let tab = store.get(NS + 'tab', 'cal');   // onglet : cal | next | ideas
+let ideas = null;                         // boîte à idées (chargée à l'ouverture de l'onglet)
+let ideaDraft = '';
+let adCache = store.get(NS + 'ad', null); // encart publicitaire {v, image, link}
+let adDraft = null;                       // admin : modifications de l'encart en cours
 const drafts = {};         // noms en cours de saisie (admin)
 const photos = store.get(NS + 'photos', {});
 const seen = new Set(store.get(NS + 'seen', []));
@@ -266,7 +312,33 @@ async function refresh() {
   } catch { if (!S) render(); return; }
   afterState();
 }
-function afterState() { handleNew(); loadPhotos(); checkPush(); render(); }
+function afterState() { handleNew(); loadPhotos(); loadAd(); checkPush(); if (tab === 'ideas' && S.me.role !== 'admin') loadIdeas(); render(); }
+
+// ---------- Encart publicitaire ----------
+async function loadAd(force) {
+  const meta = S && S.ad;
+  if (!meta) return;
+  if (!force && adCache && adCache.v === meta.v) return;
+  if (!meta.has_image && !meta.link) { adCache = { v: meta.v }; store.set(NS + 'ad', adCache); return render(); }
+  try { adCache = await rpc('garde_ad'); store.set(NS + 'ad', adCache); render(); } catch {}
+}
+function adHtml() {
+  const a = adCache && S.ad && adCache.v === S.ad.v ? adCache : null;
+  if (!a || !a.image) return '<div class="ad-slot" aria-label="Emplacement réservé aux annonces du quartier">📣 Espace annonces du quartier</div>';
+  const img = `<img src="${esc(a.image)}" alt="Annonce du quartier"><span class="ad-tag">Annonce</span>`;
+  return a.link ? `<a class="ad-slot ad-on" href="${esc(a.link)}" target="_blank" rel="noopener sponsored">${img}</a>` : `<div class="ad-slot ad-on">${img}</div>`;
+}
+
+// ---------- Boîte à idées ----------
+async function loadIdeas() {
+  try { ideas = await rpc('garde_idea_list'); render(); } catch {}
+}
+async function ideaCall(fn, params, msg) {
+  if (busy) return;
+  busy = true;
+  try { ideas = await rpc(fn, params); if (msg) toast(msg); render(); return true; }
+  catch { return false; } finally { busy = false; }
+}
 
 async function act(fn, params) {
   if (busy) return;
@@ -303,22 +375,37 @@ async function loadPhotos() {
   } catch {} finally { loadingPhotos = false; }
 }
 
-async function resizeImage(file) {
+async function loadImage(file) {
   const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
-    const size = 160, c = document.createElement('canvas');
-    c.width = c.height = size;
-    const s = Math.min(img.naturalWidth, img.naturalHeight);
-    c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
-    return c.toDataURL('image/jpeg', 0.82);
-  } finally { URL.revokeObjectURL(url); }
+  try { return await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; }); }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+// vignette carrée 160 px
+async function resizeImage(file) {
+  const img = await loadImage(file);
+  const size = 160, c = document.createElement('canvas');
+  c.width = c.height = size;
+  const s = Math.min(img.naturalWidth, img.naturalHeight);
+  c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+// image d'encart : 900 px de large maximum
+async function resizeBanner(file) {
+  const img = await loadImage(file);
+  const w = Math.min(900, img.naturalWidth), h = Math.round(img.naturalHeight * w / img.naturalWidth);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', 0.8);
 }
 
 $('#file').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
   try {
+    if (uploadTarget === 'ad') {
+      adDraft = { ...(adDraft || {}), image: await resizeBanner(f) };
+      return render();
+    }
     const data = await resizeImage(f);
     await rpc('garde_set_photo', { p_photo: data, p_id: uploadTarget });
     toast('📷 Photo mise à jour');
@@ -437,9 +524,19 @@ function mainHtml(unread) {
     cells += `<div class="cell s-${st} ${cls} ${date === S.today ? 'today' : ''}" data-act="day" data-date="${date}">
       <span class="n">${d}</span>${mine ? `<span class="tag ${fam ? 'need' : 'offer'}">${slotShort(mine)}</span>` : ''}${html}</div>`;
   }
-  return `<main>
-    <div class="ad-slot" aria-label="Emplacement réservé aux annonces du quartier">📣 Espace annonces du quartier</div>
+  const toValidate = S.bookings.filter(b => b.day >= S.today && b.theirs && !b.mine).length;
+  const tabs = `<nav class="tabs">
+      <button class="${tab === 'cal' ? 'sel' : ''}" data-act="tab" data-tab="cal">📅 Calendrier</button>
+      <button class="${tab === 'next' ? 'sel' : ''}" data-act="tab" data-tab="next">🗓️ À venir${toValidate ? `<b>${toValidate}</b>` : ''}</button>
+      <button class="${tab === 'ideas' ? 'sel' : ''}" data-act="tab" data-tab="ideas">💡 Idées</button>
+    </nav>`;
+  const top = `${adHtml()}
     ${cancels.map(n => `<div class="alert"><p>${esc(n.text)}</p><button data-act="ack" data-id="${n.id}">J'ai vu</button></div>`).join('')}
+    ${tabs}`;
+  if (tab === 'next') return `<main>${top}${upcomingHtml()}</main>`;
+  if (tab === 'ideas') return `<main>${top}${ideasHtml()}</main>`;
+  return `<main>
+    ${top}
     <div class="strip">
       <h2>${fam ? 'Les nounous' : 'Les familles'}</h2>
       <div class="chips">
@@ -466,6 +563,74 @@ function mainHtml(unread) {
     ${notifsHtml()}
     <section class="card"><h3>📲 Appli & notifications</h3>${installHtml()}${pushHtml()}</section>
   </main>`;
+}
+
+// Onglet "À venir" : gardes confirmées, à valider, en attente, et mes créneaux encore sans garde
+function upcomingHtml() {
+  const fam = isFam();
+  const items = [];
+  S.bookings.filter(b => b.day >= S.today).forEach(b => {
+    const st = b.mine && b.theirs ? 'confirmed' : b.theirs ? 'tovalidate' : 'pending';
+    items.push({ day: b.day, st, partner: b.partner, x: b });
+  });
+  Object.entries(S.mine).filter(([d]) => d >= S.today).forEach(([d, m]) => {
+    if (!S.bookings.some(b => b.day === d)) items.push({ day: d, st: 'open', x: m });
+  });
+  const order = { confirmed: 0, tovalidate: 1, pending: 2, open: 3 };
+  items.sort((a, b) => a.day.localeCompare(b.day) || order[a.st] - order[b.st]);
+  if (!items.length) return `<section class="card"><h3>🗓️ À venir</h3><p class="mu">Rien de prévu pour l'instant. Ajoute ${fam ? 'un besoin' : 'une disponibilité'} depuis le calendrier.</p></section>`;
+  const stTxt = {
+    confirmed: '✅ Garde confirmée',
+    tovalidate: '👉 À toi de valider',
+    pending: '⏳ En attente de sa validation',
+    open: fam ? '🔎 Besoin en attente d\'une nounou' : '🔎 Disponibilité en attente d\'une famille',
+  };
+  let html = '', lastMonth = '';
+  for (const it of items) {
+    const d = new Date(it.day + 'T12:00:00');
+    const month = d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    if (month !== lastMonth) { html += `<div class="day-h">${month}</div>`; lastMonth = month; }
+    const x = it.x;
+    const terms = [kidsTxt(x.kids), x.rate != null ? `💶 ${price(x.rate)}` : '', x.meal ? '🍽️ repas inclus' : ''].filter(Boolean).join(' · ');
+    let contact = '';
+    if (it.st === 'confirmed' && !fam) {
+      contact = x.contact_day ? `<div class="contact wait">📞📍 Téléphone et adresse de la famille visibles le jour de la garde.</div>`
+        : (x.phone || x.address) ? `<div class="contact">${x.phone ? `📞 <a href="tel:${esc(x.phone.replace(/[^0-9+]/g, ''))}">${esc(x.phone)}</a><br>` : ''}${x.address ? `📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.address)}" target="_blank" rel="noopener">${esc(x.address)}</a>` : ''}</div>` : '';
+    }
+    if (it.st === 'confirmed' && fam) {
+      const m = S.mine[it.day] || {};
+      contact = !(m.phone || m.address) ? `<div class="contact wait">📞📍 Pense à indiquer ton téléphone et l'adresse de la garde.</div>`
+        : it.day === S.today ? `<div class="contact">📞📍 Ta nounou voit ton téléphone et l'adresse aujourd'hui.</div>`
+        : `<div class="contact wait">📞📍 Tes coordonnées seront visibles par la nounou le jour même.</div>`;
+    }
+    html += `<div class="ev ${it.st}" data-act="day" data-date="${it.day}">
+      <div class="date"><b>${d.getDate()}</b><span>${d.toLocaleDateString('fr-FR', { weekday: 'short' })}</span></div>
+      <div class="body">
+        ${it.partner ? `<div class="who">${avatar(it.partner, plabel(it.partner), 'sm')}${esc(plabel(it.partner))}</div>` : ''}
+        <small>${slotText(x)}${terms ? ' · ' + terms : ''}</small>
+        <div class="st">${stTxt[it.st]}</div>
+        ${contact}
+      </div>
+    </div>`;
+  }
+  return html;
+}
+
+// Onglet "Idées" : propositions anonymes et votes
+function ideasHtml() {
+  const form = `<section class="card idea-form">
+      <h3>💡 Une idée pour améliorer l'appli ?</h3>
+      <textarea id="idea" maxlength="200" placeholder="Ton idée en quelques mots (200 caractères maximum)">${esc(ideaDraft)}</textarea>
+      <div class="row"><span class="note" id="idea-count">${ideaDraft.length}/200</span><button class="primary" data-act="idea-add">Proposer</button></div>
+      <p class="note">Les idées sont anonymes : les autres voient seulement « Une famille » ou « Une nounou ». Vote avec <b>+</b> pour celles des autres.</p>
+    </section>`;
+  if (!ideas) return form + '<p class="mu">Chargement des idées…</p>';
+  if (!ideas.length) return form + '<p class="mu">Aucune idée pour l\'instant : lance-toi !</p>';
+  return form + ideas.map(i => `<div class="idea">
+      <button class="vote ${i.voted ? 'on' : ''}" data-act="idea-vote" data-id="${i.id}" ${i.mine ? 'disabled title="Ta propre idée"' : ''}>+ ${i.votes}</button>
+      <div class="txt">${esc(i.text)}<small>${i.mine ? 'Toi' : esc(i.author)} · ${new Date(i.ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</small></div>
+      ${i.mine ? `<button class="link" data-act="idea-del" data-id="${i.id}" title="Supprimer">🗑️</button>` : ''}
+    </div>`).join('');
 }
 
 function recapHtml() {
@@ -581,8 +746,11 @@ function sheetHtml() {
 
 // Brouillon du formulaire "créneau" (jour ou récurrence)
 function newDraft(mine) {
-  if (mine) return { slot: mine.slot, s: mine.s, e: mine.e, kids: mine.kids ?? S.me.kids_default ?? 1, rate: mine.rate ?? '' };
-  return { slot: null, s: 1080, e: 1260, kids: S.me.kids_default ?? 1, rate: S.me.rate_default ?? '' };
+  const me = S.me;
+  if (mine) return { slot: mine.slot, s: mine.s, e: mine.e, kids: mine.kids ?? me.kids_default ?? 1, rate: mine.rate ?? '',
+    meal: mine.meal ?? me.meal_default ?? false, phone: mine.phone ?? me.phone_default ?? '', address: mine.address ?? me.address_default ?? '' };
+  return { slot: null, s: 1080, e: 1260, kids: me.kids_default ?? 1, rate: me.rate_default ?? '',
+    meal: me.meal_default ?? false, phone: me.phone_default ?? '', address: me.address_default ?? '' };
 }
 
 // Formulaire commun : type de créneau, heures (spécial), enfants et tarif (familles)
@@ -603,6 +771,12 @@ function slotForm(dr, { allowNone = true, disabled = false } = {}) {
       <label>💶 Tarif proposé
         <span class="euro"><input type="number" id="dr" inputmode="decimal" min="0" max="200" step="0.5" placeholder="ex. 12" value="${dr.rate ?? ''}" ${disabled ? 'disabled' : ''}> €/h</span>
       </label>
+    </div>
+    <div class="choices"><button class="pill ${dr.meal ? 'on' : ''}" data-act="meal" ${disabled ? 'disabled' : ''}>🍽️ Repas de la nounou inclus : <b>${dr.meal ? 'oui' : 'non'}</b></button></div>
+    <div class="contact-form">
+      <label>📞 Téléphone<input type="tel" id="dph" maxlength="30" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(dr.phone)}"></label>
+      <label>📍 Adresse de la garde<input id="dad" maxlength="200" autocomplete="street-address" placeholder="N°, rue, ville" value="${esc(dr.address)}"></label>
+      <span class="note">🔒 Partagés uniquement avec la nounou qui a confirmé, à partir du jour de la garde. Modifiables à tout moment.</span>
     </div>` : ''}`;
 }
 
@@ -612,6 +786,9 @@ const draftParams = dr => ({
   p_end: dr.slot === 'custom' ? dr.e % 1440 : null,
   p_kids: isFam() && dr.slot ? dr.kids : null,
   p_rate: isFam() && dr.slot && dr.rate !== '' && dr.rate != null ? +dr.rate : null,
+  p_meal: isFam() && dr.slot ? !!dr.meal : null,
+  p_phone: isFam() && dr.slot ? (dr.phone || '').trim() : null,
+  p_address: isFam() && dr.slot ? (dr.address || '').trim() : null,
 });
 
 function draftChanged(dr, mine) {
@@ -620,6 +797,7 @@ function draftChanged(dr, mine) {
   if (dr.slot !== mine.slot) return true;
   if (dr.slot === 'custom' && (dr.s % 1440 !== mine.s % 1440 || dr.e % 1440 !== mine.e % 1440)) return true;
   if (isFam() && (dr.kids !== mine.kids || (dr.rate === '' ? null : +dr.rate) !== (mine.rate == null ? null : +mine.rate))) return true;
+  if (isFam() && (!!dr.meal !== !!mine.meal || (dr.phone || '').trim() !== (mine.phone || '') || (dr.address || '').trim() !== (mine.address || ''))) return true;
   return false;
 }
 
@@ -649,18 +827,29 @@ function daySheet(date) {
     ${date < S.today ? `<p class="mu">📅 Jour passé : modifiable jusqu'au ${fr(addDays(date, EDIT_DAYS))}.</p>` : ''}
     <strong>${fam ? 'Mon besoin' : 'Ma disponibilité'}</strong>${iLocked ? ' 🔒' : ''}
     ${slotForm(dr, { disabled: iLocked })}
-    ${iLocked ? '<p class="mu">Tu as validé une garde ce jour-là : retire ta validation pour changer ton créneau.</p>'
-      : `<div class="actions" style="margin-top:0"><button class="primary" data-act="dsave" ${changed ? '' : 'disabled'}>${mine && !dr.slot ? 'Retirer mon créneau' : changed ? 'Enregistrer' : '✓ Enregistré'}</button></div>`}
+    ${iLocked ? `<p class="mu">Tu as validé une garde ce jour-là : retire ta validation pour changer ton créneau.${fam ? ' Tes coordonnées restent modifiables.' : ''}</p>` : ''}
+    ${!iLocked || fam ? `<div class="actions" style="margin-top:0"><button class="primary" data-act="dsave" ${changed ? '' : 'disabled'}>${mine && !dr.slot ? 'Retirer mon créneau' : changed ? 'Enregistrer' : '✓ Enregistré'}</button></div>` : ''}
     <strong class="section-t">${fam ? 'Nounous disponibles ce jour' : 'Familles qui cherchent ce jour'}</strong>
     ${rows.length ? rows.map(r => `<div class="prow st-${r.st}">
         ${avatar(r.id, r.label)}
         <div class="info"><strong>${esc(r.label)}</strong>
           <small>${slotText(r)}</small>
-          ${!fam ? `<small>${[kidsTxt(r.kids), r.rate != null ? `💶 ${price(r.rate)}` : ''].filter(Boolean).join(' · ')}</small>` : ''}
+          ${!fam ? `<small>${[kidsTxt(r.kids), r.rate != null ? `💶 ${price(r.rate)}` : '', r.meal ? '🍽️ repas inclus' : ''].filter(Boolean).join(' · ')}</small>` : ''}
+          ${contactLine(date, r)}
           <div class="pst">${txt[r.st]}</div></div>
         ${btn(r)}
       </div>`).join('') : `<p class="mu">Personne pour l'instant.</p>`}
     <div class="actions"><button data-act="close">Fermer</button></div>`;
+}
+
+// Coordonnées de la famille dans le panneau du jour (nounou, garde confirmée)
+function contactLine(date, r) {
+  if (isFam() || r.st !== 'confirmed') return '';
+  const b = S.bookings.find(x => x.day === date && x.partner === r.id);
+  if (!b) return '';
+  if (b.contact_day) return '<small>📞📍 Coordonnées visibles le jour de la garde</small>';
+  return [b.phone ? `<small>📞 <a href="tel:${esc(b.phone.replace(/[^0-9+]/g, ''))}">${esc(b.phone)}</a></small>` : '',
+    b.address ? `<small>📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.address)}" target="_blank" rel="noopener">${esc(b.address)}</a></small>` : ''].join('');
 }
 
 function recurSheet() {
@@ -701,6 +890,7 @@ function adminHtml() {
   const url = location.href.split(/[?#]/)[0];
   const groups = [['famille', '👨‍👩‍👧 Familles'], ['nounou', '🧑‍🍼 Nounous'], ['admin', '🔑 Admin']];
   return `<main>
+    ${adAdminHtml()}
     <section class="card"><h3>Partager l'appli</h3>
       <p class="mu">Envoie à chacun le lien et son code. Touche un code ou le lien pour le copier. Touche une vignette pour changer la photo.</p>
       <code class="link" data-act="copy" data-text="${esc(url)}">${esc(url)}</code>
@@ -715,6 +905,21 @@ function adminHtml() {
     }).join('')}
   </main>`;
 }
+function adAdminHtml() {
+  const cur = adCache && S.ad && adCache.v === S.ad.v ? adCache : { image: null, link: null };
+  const d = adDraft || {};
+  const image = d.image !== undefined ? d.image : cur.image;
+  const link = d.link !== undefined ? d.link : (cur.link || '');
+  const changed = d.image !== undefined || (d.link !== undefined && d.link !== (cur.link || ''));
+  return `<section class="card ad-admin"><h3>📣 Encart publicitaire</h3>
+    <p class="mu">Affiché en haut de l'appli pour toutes les familles et nounous. Image au format bandeau conseillé (ex. 900 × 250).</p>
+    <div class="preview">${image ? `<div class="ad-slot ad-on"><img src="${esc(image)}" alt=""><span class="ad-tag">Annonce</span></div>` : '<div class="ad-slot">📣 Espace annonces du quartier (vide)</div>'}</div>
+    <div class="row-btns"><button data-act="ad-photo">📷 ${image ? 'Changer l\'image' : 'Choisir une image'}</button>${image ? '<button data-act="ad-noimg">Retirer l\'image</button>' : ''}</div>
+    <input id="adlink" type="url" inputmode="url" placeholder="Lien (https://…) ouvert au toucher de l'annonce" value="${esc(link)}">
+    <div class="actions"><button class="primary" data-act="ad-save" ${changed ? '' : 'disabled'}>Enregistrer l'encart</button></div>
+  </section>`;
+}
+
 function codeRow(c) {
   const admin = c.role === 'admin';
   return `<div class="code-row ${c.active ? '' : 'off'}">
@@ -761,6 +966,13 @@ document.addEventListener('input', e => {
   if (t.id === 'rfrom') sheet.from = t.value;
   if (t.id === 'rto') sheet.to = t.value;
   if (t.dataset.labelId) drafts[t.dataset.labelId] = t.value;
+  if (dr && t.id === 'dph') dr.phone = t.value;
+  if (dr && t.id === 'dad') dr.address = t.value;
+  if (t.id === 'idea') { ideaDraft = t.value; const c = $('#idea-count'); if (c) c.textContent = `${t.value.length}/200`; }
+  if (t.id === 'adlink') {
+    adDraft = { ...(adDraft || {}), link: t.value.trim() };
+    const b = document.querySelector('[data-act=ad-save]'); if (b) b.disabled = false;
+  }
   // le bouton "Enregistrer" suit les modifications sans redessiner le formulaire
   const save = document.querySelector('[data-act=dsave]');
   if (save && sheet?.type === 'day') {
@@ -779,6 +991,33 @@ document.addEventListener('click', async e => {
     case 'prev': return moveMonth(-1);
     case 'next': return moveMonth(1);
     case 'focus': focus = d.id ? +d.id : null; return render();
+    case 'tab':
+      tab = d.tab; store.set(NS + 'tab', tab); window.scrollTo(0, 0);
+      if (tab === 'ideas') loadIdeas();
+      return render();
+    case 'meal': sheet.draft.meal = !sheet.draft.meal; return render();
+    case 'idea-add': {
+      const t = ideaDraft.trim();
+      if (!t) return toast('Écris ton idée avant de l\'envoyer');
+      if (await ideaCall('garde_idea_add', { p_text: t }, '💡 Merci pour ton idée !')) ideaDraft = '', render();
+      return;
+    }
+    case 'idea-vote': return ideaCall('garde_idea_vote', { p_id: +d.id });
+    case 'idea-del': if (confirm('Supprimer ton idée ?')) ideaCall('garde_idea_delete', { p_id: +d.id }, 'Idée supprimée'); return;
+    case 'ad-photo': uploadTarget = 'ad'; return $('#file').click();
+    case 'ad-noimg': adDraft = { ...(adDraft || {}), image: '' }; return render();
+    case 'ad-save': {
+      const ad = adDraft || {};
+      if (ad.link && !/^https?:\/\//i.test(ad.link)) return toast('Le lien doit commencer par https://');
+      if (busy) return;
+      busy = true;
+      try {
+        adCache = await rpc('garde_admin_set_ad', { p_image: ad.image === undefined ? null : ad.image, p_link: ad.link === undefined ? null : ad.link });
+        store.set(NS + 'ad', adCache); S.ad = { v: adCache.v, link: adCache.link, has_image: adCache.has_image };
+        adDraft = null; toast('📣 Encart enregistré'); render();
+      } catch {} finally { busy = false; }
+      return;
+    }
     case 'profile': sheet = { type: 'profile' }; return render();
     case 'logout': if (confirm('Se déconnecter de cet appareil ?')) logout(false); return;
     case 'day':
@@ -871,6 +1110,7 @@ refresh();
 setInterval(() => {
   // pas de mise à jour automatique pendant qu'un panneau est ouvert (pour ne pas gêner la saisie)
   if (!S || S.me.role === 'admin' || sheet || document.visibilityState !== 'visible') return;
+  if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return;   // saisie en cours
   refresh();
 }, 10000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && S && S.me.role !== 'admin' && !sheet && refresh());

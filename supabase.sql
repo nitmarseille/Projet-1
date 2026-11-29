@@ -1,5 +1,5 @@
 -- =====================================================================
---  ✨ Magic Babysitt — script Supabase (v3)
+--  ✨ Magic Babysitt — script Supabase (v4)
 --  Installation conseillée : les 3 lignes de supabase-install.sql (SQL Editor > Run).
 --  Peut être relancé sans risque : les codes, les noms et les données sont conservés.
 --  À la fin, le tableau de résultat affiche tous les codes d'accès.
@@ -9,7 +9,10 @@
 drop function if exists garde_set_slot(text, date, text), garde_lock(text, date), garde_unlock(text, date),
   garde_read(text, uuid[]), garde_role(text), garde_notify(text, text, date, text),
   garde_covers(text, text), garde_overlap(text, text),
-  garde_set_recurring(text, int[], text, date, date);
+  garde_set_recurring(text, int[], text, date, date),
+  garde_apply_slot(garde_codes, date, text, int, int, int, numeric),
+  garde_set_slot(text, date, text, int, int, int, numeric),
+  garde_set_recurring(text, int[], text, date, date, int, int, int, numeric);
 drop table if exists garde_days, garde_keys, garde_notifications cascade;
 do $$ begin
   -- l'ancienne garde_state renvoyait du json (v1) : on la remplace
@@ -46,6 +49,9 @@ create table if not exists garde_codes (
 alter table garde_codes add column if not exists active boolean not null default true;
 alter table garde_codes add column if not exists kids_default int;          -- famille : dernier nb d'enfants saisi
 alter table garde_codes add column if not exists rate_default numeric(6,2); -- famille : dernier tarif proposé
+alter table garde_codes add column if not exists meal_default boolean;      -- famille : repas inclus (dernier choix)
+alter table garde_codes add column if not exists phone_default text;        -- famille : dernier téléphone saisi
+alter table garde_codes add column if not exists address_default text;      -- famille : dernière adresse saisie
 
 create table if not exists garde_slots (       -- besoin (famille) ou dispo (nounou) d'un jour
   code_id int not null references garde_codes (id) on delete cascade,
@@ -57,6 +63,10 @@ alter table garde_slots add column if not exists start_min int;
 alter table garde_slots add column if not exists end_min int;
 alter table garde_slots add column if not exists kids int;               -- famille : nombre d'enfants
 alter table garde_slots add column if not exists rate numeric(6,2);      -- famille : tarif horaire proposé
+alter table garde_slots add column if not exists meal boolean;           -- famille : repas de la nounou inclus
+alter table garde_slots add column if not exists phone text;             -- famille : téléphone (montré à la nounou le jour J)
+alter table garde_slots add column if not exists address text;           -- famille : adresse de la garde (idem)
+update garde_slots s set meal = false from garde_codes c where c.id = s.code_id and c.role = 'famille' and s.meal is null;
 alter table garde_slots drop constraint if exists garde_slots_slot_check;
 alter table garde_slots add constraint garde_slots_slot_check check (slot in ('sortie', 'soiree', 'complete', 'custom'));
 update garde_slots set start_min = garde_preset_start(slot), end_min = garde_preset_end(slot) where start_min is null;
@@ -76,6 +86,8 @@ alter table garde_bookings add column if not exists start_min int;
 alter table garde_bookings add column if not exists end_min int;
 alter table garde_bookings add column if not exists kids int;
 alter table garde_bookings add column if not exists rate numeric(6,2);
+alter table garde_bookings add column if not exists meal boolean;
+update garde_bookings set meal = false where meal is null;
 alter table garde_bookings drop constraint if exists garde_bookings_slot_check;
 alter table garde_bookings add constraint garde_bookings_slot_check check (slot in ('sortie', 'soiree', 'complete', 'custom'));
 update garde_bookings set start_min = garde_preset_start(slot), end_min = garde_preset_end(slot) where start_min is null;
@@ -103,6 +115,18 @@ create table if not exists garde_push_subs (   -- appareils abonnés aux notific
 
 create table if not exists garde_config (key text primary key, value text, updated timestamptz not null default now());
 
+create table if not exists garde_ideas (       -- boîte à idées
+  id serial primary key,
+  author_id int not null references garde_codes (id) on delete cascade,
+  text text not null check (length(text) between 1 and 200),
+  created_at timestamptz not null default now()
+);
+create table if not exists garde_idea_votes (
+  idea_id int not null references garde_ideas (id) on delete cascade,
+  code_id int not null references garde_codes (id) on delete cascade,
+  primary key (idea_id, code_id)
+);
+
 -- Personne n'accède directement aux tables : tout passe par les fonctions ci-dessous.
 alter table garde_codes enable row level security;
 alter table garde_slots enable row level security;
@@ -110,6 +134,8 @@ alter table garde_bookings enable row level security;
 alter table garde_notifs enable row level security;
 alter table garde_push_subs enable row level security;
 alter table garde_config enable row level security;
+alter table garde_ideas enable row level security;
+alter table garde_idea_votes enable row level security;
 
 insert into garde_config (key, value) values
   ('function_url', 'https://elrirlcfozrgsebhorqj.supabase.co/functions/v1/magic-push'),
@@ -188,11 +214,13 @@ language sql immutable as $$
               when r = trunc(r) then trunc(r)::text
               else replace(to_char(r, 'FM9990.00'), '.', ',') end || ' €/h' $$;
 
--- " — 2 enfants, 12 €/h"
-create or replace function garde_terms(k int, r numeric) returns text
+-- " — 2 enfants, 12 €/h, repas inclus"
+drop function if exists garde_terms(int, numeric);
+create or replace function garde_terms(k int, r numeric, m boolean) returns text
 language sql immutable as $$
   select case when k is null then '' else
-    ' — ' || k || ' enfant' || case when k > 1 then 's' else '' end || coalesce(', ' || garde_price(r), '') end $$;
+    ' — ' || k || ' enfant' || case when k > 1 then 's' else '' end || coalesce(', ' || garde_price(r), '')
+    || case when m then ', repas inclus' else '' end end $$;
 
 create or replace function garde_fr_date(d date) returns text
 language sql immutable as $$
@@ -300,17 +328,15 @@ drop trigger if exists garde_notifs_push on garde_notifs;
 create trigger garde_notifs_push after insert on garde_notifs for each row execute function garde_push_trigger();
 
 -- Changer son créneau d'un jour. Renvoie 'changed', 'same' ou 'locked'.
-drop function if exists garde_apply_slot(garde_codes, date, text);
+-- Les coordonnées (téléphone, adresse) peuvent changer même après validation : elles ne remettent pas la garde en cause.
 create or replace function garde_apply_slot(me garde_codes, p_date date, p_slot text,
-  p_start int, p_end int, p_kids int, p_rate numeric) returns text
+  p_start int, p_end int, p_kids int, p_rate numeric, p_meal boolean, p_phone text, p_address text) returns text
 language plpgsql security definer set search_path = public as $$
-declare cur garde_slots; s int; e int; k int; r numeric; b garde_bookings;
+declare cur garde_slots; s int; e int; k int; r numeric; ml boolean; ph text; ad text; b garde_bookings; is_locked boolean;
 begin
-  if exists (select 1 from garde_bookings where day = p_date
+  is_locked := exists (select 1 from garde_bookings where day = p_date
              and ((me.role = 'famille' and family_id = me.id and lock_family)
-               or (me.role = 'nounou' and nanny_id = me.id and lock_nanny))) then
-    return 'locked';
-  end if;
+               or (me.role = 'nounou' and nanny_id = me.id and lock_nanny)));
 
   if p_slot is not null then
     if p_slot = 'custom' then
@@ -328,24 +354,39 @@ begin
       if k not between 1 and 10 then raise exception 'Nombre d''enfants invalide (1 à 10)'; end if;
       r := p_rate;
       if r is not null and r not between 0 and 200 then raise exception 'Tarif horaire invalide'; end if;
+      ml := coalesce(p_meal, me.meal_default, false);
+      ph := nullif(trim(coalesce(p_phone, me.phone_default, '')), '');
+      ad := nullif(trim(coalesce(p_address, me.address_default, '')), '');
+      if ph is not null and (length(ph) > 30 or ph !~ '^[0-9 +().-]+$') then raise exception 'Numéro de téléphone invalide'; end if;
+      if ad is not null and length(ad) > 200 then raise exception 'Adresse trop longue (200 caractères maximum)'; end if;
     end if;
   end if;
 
   select * into cur from garde_slots where code_id = me.id and day = p_date;
   if not found and p_slot is null then return 'same'; end if;
+
+  -- mêmes conditions : seules les coordonnées peuvent avoir changé
   if found and p_slot is not null and cur.slot = p_slot and cur.start_min = s and cur.end_min = e
-     and cur.kids is not distinct from k and cur.rate is not distinct from r then
-    return 'same';
+     and cur.kids is not distinct from k and cur.rate is not distinct from r and cur.meal is not distinct from ml then
+    if cur.phone is not distinct from ph and cur.address is not distinct from ad then return 'same'; end if;
+    update garde_slots set phone = ph, address = ad where code_id = me.id and day = p_date;
+    update garde_codes set phone_default = coalesce(ph, phone_default), address_default = coalesce(ad, address_default) where id = me.id;
+    return 'changed';
   end if;
+
+  if is_locked then return 'locked'; end if;
 
   if p_slot is null then
     delete from garde_slots where code_id = me.id and day = p_date;
   else
-    insert into garde_slots (code_id, day, slot, start_min, end_min, kids, rate) values (me.id, p_date, p_slot, s, e, k, r)
+    insert into garde_slots (code_id, day, slot, start_min, end_min, kids, rate, meal, phone, address)
+    values (me.id, p_date, p_slot, s, e, k, r, ml, ph, ad)
     on conflict (code_id, day) do update
-      set slot = excluded.slot, start_min = excluded.start_min, end_min = excluded.end_min, kids = excluded.kids, rate = excluded.rate;
+      set slot = excluded.slot, start_min = excluded.start_min, end_min = excluded.end_min, kids = excluded.kids,
+          rate = excluded.rate, meal = excluded.meal, phone = excluded.phone, address = excluded.address;
     if me.role = 'famille' then
-      update garde_codes set kids_default = k, rate_default = coalesce(r, rate_default) where id = me.id;
+      update garde_codes set kids_default = k, rate_default = coalesce(r, rate_default), meal_default = ml,
+        phone_default = coalesce(ph, phone_default), address_default = coalesce(ad, address_default) where id = me.id;
     end if;
   end if;
 
@@ -365,14 +406,16 @@ language plpgsql security definer set search_path = public as $$
 declare me garde_codes := garde_me(p_key); orole text := garde_other_role(me.role); t date := garde_today();
 begin
   if me.role = 'admin' then
-    return jsonb_build_object('me', jsonb_build_object('id', me.id, 'role', me.role, 'label', me.label), 'today', t);
+    return jsonb_build_object('me', jsonb_build_object('id', me.id, 'role', me.role, 'label', me.label), 'today', t, 'ad', garde_ad_meta());
   end if;
   return jsonb_build_object(
     'me', jsonb_build_object('id', me.id, 'role', me.role, 'label', me.label, 'pv', me.photo_v,
-                             'kids_default', me.kids_default, 'rate_default', me.rate_default),
+                             'kids_default', me.kids_default, 'rate_default', me.rate_default, 'meal_default', me.meal_default,
+                             'phone_default', me.phone_default, 'address_default', me.address_default),
     'today', t,
     'slots', jsonb_build_object('sortie', garde_slot_label('sortie'), 'soiree', garde_slot_label('soiree'), 'complete', garde_slot_label('complete')),
     'vapid', garde_vapid_public(),
+    'ad', garde_ad_meta(),
     -- partenaires : les nounous pour une famille, les familles pour une nounou
     -- (actifs, ou inactifs mais présents dans mon historique de gardes)
     'partners', coalesce((
@@ -383,12 +426,13 @@ begin
                                  where (b.family_id = c.id and b.nanny_id = me.id) or (b.nanny_id = c.id and b.family_id = me.id)))
     ), '{}'),
     'mine', coalesce((
-      select jsonb_object_agg(day, jsonb_build_object('slot', slot, 's', start_min, 'e', end_min, 'kids', kids, 'rate', rate))
+      select jsonb_object_agg(day, jsonb_build_object('slot', slot, 's', start_min, 'e', end_min, 'kids', kids, 'rate', rate,
+                                                      'meal', meal, 'phone', phone, 'address', address))
       from garde_slots where code_id = me.id and day >= t - 400), '{}'),
     'others', coalesce((
       select jsonb_object_agg(d, arr) from (
         select s.day::text as d, jsonb_agg(jsonb_build_object(
-          'id', s.code_id, 'slot', s.slot, 's', s.start_min, 'e', s.end_min, 'kids', s.kids, 'rate', s.rate,
+          'id', s.code_id, 'slot', s.slot, 's', s.start_min, 'e', s.end_min, 'kids', s.kids, 'rate', s.rate, 'meal', s.meal,
           -- plages déjà confirmées par ce partenaire avec quelqu'un d'autre (sans dire avec qui)
           'taken', coalesce((select jsonb_agg(jsonb_build_array(b.start_min, b.end_min)) from garde_bookings b
                              where b.day = s.day and b.lock_family and b.lock_nanny
@@ -402,10 +446,15 @@ begin
       select jsonb_agg(jsonb_build_object(
         'day', b.day,
         'partner', case me.role when 'famille' then b.nanny_id else b.family_id end,
-        'slot', b.slot, 's', b.start_min, 'e', b.end_min, 'kids', b.kids, 'rate', b.rate,
+        'slot', b.slot, 's', b.start_min, 'e', b.end_min, 'kids', b.kids, 'rate', b.rate, 'meal', b.meal,
         'mine', case me.role when 'famille' then b.lock_family else b.lock_nanny end,
-        'theirs', case me.role when 'famille' then b.lock_nanny else b.lock_family end) order by b.day)
+        'theirs', case me.role when 'famille' then b.lock_nanny else b.lock_family end,
+        -- coordonnées de la famille : seulement pour la nounou, garde confirmée, à partir du jour même
+        'contact_day', case when me.role = 'nounou' and b.lock_family and b.lock_nanny and b.day > t then true end,
+        'phone', case when me.role = 'nounou' and b.lock_family and b.lock_nanny and b.day <= t then fs.phone end,
+        'address', case when me.role = 'nounou' and b.lock_family and b.lock_nanny and b.day <= t then fs.address end) order by b.day)
       from garde_bookings b
+      left join garde_slots fs on fs.code_id = b.family_id and fs.day = b.day
       where (b.family_id = me.id or b.nanny_id = me.id) and b.day >= t - 400), '[]'),
     'notifications', coalesce((
       select jsonb_agg(x order by x.ts desc) from (
@@ -439,16 +488,18 @@ end $$;
 
 -- Choisir / modifier / retirer (p_slot = null) son créneau d'un jour.
 -- p_slot : sortie | soiree | complete | custom (avec p_start / p_end en minutes depuis minuit)
--- Familles : p_kids (nombre d'enfants) et p_rate (tarif horaire proposé, en €)
+-- Familles : p_kids (nombre d'enfants), p_rate (tarif horaire proposé, en €), p_meal (repas inclus),
+-- p_phone / p_address (coordonnées, montrées à la nounou le jour de la garde)
 create or replace function garde_set_slot(p_key text, p_date date, p_slot text,
-  p_start int default null, p_end int default null, p_kids int default null, p_rate numeric default null) returns jsonb
+  p_start int default null, p_end int default null, p_kids int default null, p_rate numeric default null,
+  p_meal boolean default null, p_phone text default null, p_address text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare me garde_codes := garde_me(p_key);
 begin
   perform garde_require(me, array['famille', 'nounou']);
   perform garde_check_date(p_date);
   if p_slot is not null and p_slot not in ('sortie', 'soiree', 'complete', 'custom') then raise exception 'Créneau inconnu'; end if;
-  if garde_apply_slot(me, p_date, p_slot, p_start, p_end, p_kids, p_rate) = 'locked' then
+  if garde_apply_slot(me, p_date, p_slot, p_start, p_end, p_kids, p_rate, p_meal, p_phone, p_address) = 'locked' then
     raise exception 'Tu as validé une garde ce jour-là : retire ta validation d''abord.';
   end if;
   return garde_state(p_key);
@@ -456,7 +507,8 @@ end $$;
 
 -- Créneaux récurrents : p_weekdays = jours ISO (1 = lundi … 7 = dimanche)
 create or replace function garde_set_recurring(p_key text, p_weekdays int[], p_slot text, p_from date, p_to date,
-  p_start int default null, p_end int default null, p_kids int default null, p_rate numeric default null) returns jsonb
+  p_start int default null, p_end int default null, p_kids int default null, p_rate numeric default null,
+  p_meal boolean default null, p_phone text default null, p_address text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare me garde_codes := garde_me(p_key); d date; r text; n_changed int := 0; n_locked int := 0;
   d_from date := greatest(p_from, garde_today());
@@ -468,7 +520,7 @@ begin
   if p_to > d_from + 366 then raise exception 'Période limitée à un an'; end if;
   for d in select g::date from generate_series(d_from, p_to, interval '1 day') g loop
     if extract(isodow from d)::int = any (p_weekdays) then
-      r := garde_apply_slot(me, d, p_slot, p_start, p_end, p_kids, p_rate);
+      r := garde_apply_slot(me, d, p_slot, p_start, p_end, p_kids, p_rate, p_meal, p_phone, p_address);
       if r = 'changed' then n_changed := n_changed + 1; elsif r = 'locked' then n_locked := n_locked + 1; end if;
       select * into me from garde_codes where id = me.id;  -- valeurs par défaut à jour
     end if;
@@ -503,10 +555,11 @@ begin
     raise exception 'La nounou est déjà prise sur ce créneau.';
   end if;
 
-  insert into garde_bookings (day, family_id, nanny_id, slot, start_min, end_min, kids, rate)
-  values (p_date, fam, nan, fs.slot, fs.start_min, fs.end_min, fs.kids, fs.rate)
+  insert into garde_bookings (day, family_id, nanny_id, slot, start_min, end_min, kids, rate, meal)
+  values (p_date, fam, nan, fs.slot, fs.start_min, fs.end_min, fs.kids, fs.rate, fs.meal)
   on conflict (day, family_id, nanny_id) do update
-    set slot = excluded.slot, start_min = excluded.start_min, end_min = excluded.end_min, kids = excluded.kids, rate = excluded.rate
+    set slot = excluded.slot, start_min = excluded.start_min, end_min = excluded.end_min, kids = excluded.kids,
+        rate = excluded.rate, meal = excluded.meal
   returning * into b;
   if (me.role = 'famille' and b.lock_family) or (me.role = 'nounou' and b.lock_nanny) then return garde_state(p_key); end if;
 
@@ -516,7 +569,7 @@ begin
 
   if b.lock_family and b.lock_nanny then
     msg := '✅ Garde confirmée le ' || garde_fr_date(p_date) || ' : ' || garde_slot_text(b.slot, b.start_min, b.end_min)
-        || garde_terms(b.kids, b.rate) || ' — ' || garde_label(fam) || ' avec ' || garde_label(nan) || '.';
+        || garde_terms(b.kids, b.rate, b.meal) || ' — ' || garde_label(fam) || ' avec ' || garde_label(nan) || '.';
     perform garde_notify(fam, 'confirmed', p_date, msg);
     perform garde_notify(nan, 'confirmed', p_date, msg);
     -- les autres propositions devenues impossibles tombent
@@ -534,7 +587,7 @@ begin
     end loop;
   else
     perform garde_notify(p.id, 'lock', p_date, me.label || ' a validé le ' || garde_fr_date(p_date)
-      || ' (' || garde_slot_text(b.slot, b.start_min, b.end_min) || garde_terms(b.kids, b.rate) || ') avec toi. À toi de verrouiller !');
+      || ' (' || garde_slot_text(b.slot, b.start_min, b.end_min) || garde_terms(b.kids, b.rate, b.meal) || ') avec toi. À toi de verrouiller !');
   end if;
   return garde_state(p_key);
 end $$;
@@ -664,9 +717,108 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+--  Encart publicitaire (image + lien), géré par l'admin
+-- ---------------------------------------------------------------------
+create or replace function garde_ad_meta() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'v', coalesce((select value::int from garde_config where key = 'ad_v'), 0),
+    'link', (select value from garde_config where key = 'ad_link'),
+    'has_image', exists (select 1 from garde_config where key = 'ad_image' and value is not null)) $$;
+
+create or replace function garde_ad(p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  return garde_ad_meta() || jsonb_build_object('image', (select value from garde_config where key = 'ad_image'));
+end $$;
+
+-- p_image : null = inchangée, '' = retirer ; p_link : null = inchangé, '' = retirer
+create or replace function garde_admin_set_ad(p_key text, p_image text default null, p_link text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  perform garde_require(me, array['admin']);
+  if p_image is not null then
+    if p_image = '' then delete from garde_config where key = 'ad_image';
+    elsif p_image not like 'data:image/%' or length(p_image) > 600000 then raise exception 'Image invalide ou trop lourde';
+    else insert into garde_config (key, value) values ('ad_image', p_image) on conflict (key) do update set value = excluded.value, updated = now();
+    end if;
+  end if;
+  if p_link is not null then
+    if trim(p_link) = '' then delete from garde_config where key = 'ad_link';
+    elsif trim(p_link) !~* '^https?://[^\s<>"'']+$' or length(p_link) > 500 then raise exception 'Lien invalide (il doit commencer par https://)';
+    else insert into garde_config (key, value) values ('ad_link', trim(p_link)) on conflict (key) do update set value = excluded.value, updated = now();
+    end if;
+  end if;
+  insert into garde_config (key, value) values ('ad_v', '1')
+  on conflict (key) do update set value = (garde_config.value::int + 1)::text, updated = now();
+  return garde_ad(p_key);
+end $$;
+
+-- ---------------------------------------------------------------------
+--  Boîte à idées : propositions anonymes (200 caractères) et votes "+"
+-- ---------------------------------------------------------------------
+create or replace function garde_idea_list(p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  return coalesce((
+    select jsonb_agg(x order by x.votes desc, x.ts desc) from (
+      select i.id, i.text, (extract(epoch from i.created_at) * 1000)::bigint as ts,
+        (select count(*) from garde_idea_votes v where v.idea_id = i.id)::int as votes,
+        exists (select 1 from garde_idea_votes v where v.idea_id = i.id and v.code_id = me.id) as voted,
+        i.author_id = me.id as mine,
+        case when me.role = 'admin' then c.label        -- seul l'admin voit le nom de l'auteur
+             when c.role = 'famille' then 'Une famille'
+             when c.role = 'nounou' then 'Une nounou'
+             else 'L''équipe' end as author
+      from garde_ideas i join garde_codes c on c.id = i.author_id) x), '[]');
+end $$;
+
+create or replace function garde_idea_add(p_key text, p_text text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key); t text := trim(regexp_replace(coalesce(p_text, ''), '\s+', ' ', 'g'));
+begin
+  if length(t) = 0 then raise exception 'Écris ton idée avant de l''envoyer'; end if;
+  if length(t) > 200 then raise exception 'Idée trop longue (200 caractères maximum)'; end if;
+  if (select count(*) from garde_ideas where author_id = me.id and created_at > now() - interval '1 hour') >= 5 then
+    raise exception 'Doucement ! 5 idées par heure maximum.';
+  end if;
+  insert into garde_ideas (author_id, text) values (me.id, t);
+  return garde_idea_list(p_key);
+end $$;
+
+-- Voter "+" (ou retirer son vote) sur l'idée de quelqu'un d'autre
+create or replace function garde_idea_vote(p_key text, p_id int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key); a int;
+begin
+  select author_id into a from garde_ideas where id = p_id;
+  if not found then raise exception 'Idée introuvable'; end if;
+  if a = me.id then raise exception 'Tu ne peux pas voter pour ta propre idée'; end if;
+  if exists (select 1 from garde_idea_votes where idea_id = p_id and code_id = me.id) then
+    delete from garde_idea_votes where idea_id = p_id and code_id = me.id;
+  else
+    insert into garde_idea_votes (idea_id, code_id) values (p_id, me.id);
+  end if;
+  return garde_idea_list(p_key);
+end $$;
+
+create or replace function garde_idea_delete(p_key text, p_id int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_codes := garde_me(p_key);
+begin
+  delete from garde_ideas where id = p_id and (author_id = me.id or me.role = 'admin');
+  if not found then raise exception 'Tu ne peux supprimer que tes propres idées'; end if;
+  return garde_idea_list(p_key);
+end $$;
+
+-- ---------------------------------------------------------------------
 --  Droits : seules les fonctions de l'appli sont appelables depuis le web
 -- ---------------------------------------------------------------------
-revoke all on table garde_codes, garde_slots, garde_bookings, garde_notifs, garde_push_subs, garde_config from anon, authenticated;
+revoke all on table garde_codes, garde_slots, garde_bookings, garde_notifs, garde_push_subs, garde_config,
+  garde_ideas, garde_idea_votes from anon, authenticated;
 do $$
 declare f regprocedure;
 begin
@@ -677,12 +829,14 @@ begin
 end $$;
 grant execute on function
   garde_state(text), garde_photos(text, int[]), garde_set_photo(text, text, int),
-  garde_set_slot(text, date, text, int, int, int, numeric),
-  garde_set_recurring(text, int[], text, date, date, int, int, int, numeric),
+  garde_set_slot(text, date, text, int, int, int, numeric, boolean, text, text),
+  garde_set_recurring(text, int[], text, date, date, int, int, int, numeric, boolean, text, text),
   garde_lock(text, date, int), garde_unlock(text, date, int), garde_read(text, uuid[]),
   garde_push_subscribe(text, text, text, text), garde_push_unsubscribe(text, text), garde_push_test(text),
   garde_admin_codes(text), garde_admin_save(text, int, text, boolean), garde_admin_add(text, text),
-  garde_admin_set_active(text, int, boolean)
+  garde_admin_set_active(text, int, boolean),
+  garde_ad(text), garde_admin_set_ad(text, text, text),
+  garde_idea_list(text), garde_idea_add(text, text), garde_idea_vote(text, int), garde_idea_delete(text, int)
   to anon;
 
 -- ---------------------------------------------------------------------
