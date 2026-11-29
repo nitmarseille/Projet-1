@@ -93,6 +93,7 @@ let tab = store.get(NS + 'tab', 'cal');   // cal | next | circles | ideas | admi
 let ideas = null, ideaDraft = '';
 let adCache = store.get(NS + 'ad', null), adDraft = null;
 let circleDraft = '', adminFilter = '';
+let printView = null;        // pack administratif affiché : { month: 'AAAA-MM', partner: id | 'all' }
 let adminSub = 'accounts';   // accounts | circles | journal | ad
 let journal = { items: null, next: null, category: '', actor: '', search: '', loading: false };
 const nameDrafts = {};
@@ -445,6 +446,8 @@ function render() {
   if (view === 'onboarding') return renderOnboarding(app);
   if (view === 'disabled') return renderDisabled(app);
   if (!S) { app.innerHTML = '<p class="loading">✨ Chargement…</p>'; return; }
+  document.body.classList.toggle('printing', !!printView);
+  if (printView) { app.innerHTML = packHtml(printView); return; }
   document.title = `${ENV === 'uat' ? '[UAT] ' : ''}${APP} — ${S.me.label}`;
   const unread = S.notifications.filter(n => !n.read);
   app.innerHTML = `
@@ -709,7 +712,8 @@ function recapHtml() {
   const conf = inMonth.filter(b => b.mine && b.theirs);
   const pend = inMonth.length - conf.length;
   const pendTxt = pend ? `<p class="mu">⏳ ${pend} garde${pend > 1 ? 's' : ''} en attente de validation.</p>` : '';
-  if (!conf.length) return `<section class="card"><h3>📊 Récap de ${monthName}</h3><p class="mu">Aucune garde confirmée ce mois-ci.</p>${pendTxt}</section>`;
+  const packBtn = `<div class="actions"><button data-act="pack" data-month="${ym}">📄 Pack administratif (PDF)</button></div>`;
+  if (!conf.length) return `<section class="card"><h3>📊 Récap de ${monthName}</h3><p class="mu">Aucune garde confirmée ce mois-ci.</p>${pendTxt}${S.bookings.some(b => b.mine && b.theirs) ? packBtn : ''}</section>`;
   const by = {}, tot = { n: 0, h: 0, amount: 0, priced: 0 };
   conf.forEach(b => {
     const g = by[b.partner] || (by[b.partner] = { id: b.partner, label: plabel(b.partner), n: 0, h: 0, amount: 0, priced: 0, days: [] });
@@ -731,7 +735,96 @@ function recapHtml() {
     </table>
     ${tot.priced < tot.n ? '<p class="mu">* certaines gardes n\'ont pas de tarif horaire indiqué.</p>' : ''}
     ${pendTxt}
+    ${packBtn}
   </section>`;
+}
+
+// ---------- Pack administratif (récap PDF pour Pajemploi / CESU) ----------
+const monthLabel = ym => new Date(ym + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+const fmtHM = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h${m % 60 ? ' ' + pad(m % 60) : ''}`; };
+const fmtDec = h => (Math.round(h * 100) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+const confirmedIn = ym => S.bookings.filter(b => b.mine && b.theirs && b.day.startsWith(ym));
+
+function packSheet() {
+  const months = [...new Set(S.bookings.filter(b => b.mine && b.theirs).map(b => b.day.slice(0, 7)))].sort().reverse();
+  if (!months.includes(sheet.month)) months.unshift(sheet.month);
+  const conf = confirmedIn(sheet.month);
+  const by = {};
+  conf.forEach(b => { const g = by[b.partner] || (by[b.partner] = { id: b.partner, label: plabel(b.partner), n: 0, h: 0 }); g.n++; g.h += hours(b); });
+  const partners = Object.values(by).sort(byLabel);
+  return `<h3 style="text-transform:none">📄 Pack administratif</h3>
+    <p class="mu">Un récapitulatif par ${isFam() ? 'nounou' : 'famille'} des gardes confirmées du mois, pour t'aider à déclarer sur Pajemploi ou le CESU. Il s'enregistre en PDF depuis l'écran d'impression du téléphone.</p>
+    <label class="field">Mois
+      <select id="pmonth">${months.map(m => `<option value="${m}" ${m === sheet.month ? 'selected' : ''}>${monthLabel(m)}</option>`).join('')}</select></label>
+    ${partners.length ? `<div class="choices">
+      ${partners.map(p => `<button data-act="pack-open" data-partner="${p.id}">${avatar(p.id, p.label, 'xs')} ${esc(p.label)} · ${p.n} garde${p.n > 1 ? 's' : ''} · ${fmtHM(p.h)}</button>`).join('')}
+      ${partners.length > 1 ? `<button data-act="pack-open" data-partner="all">📚 Tout le monde (une page par ${isFam() ? 'nounou' : 'famille'})</button>` : ''}
+    </div>` : '<p class="mu">Aucune garde confirmée ce mois-ci.</p>'}
+    <div class="actions"><button data-act="close">Fermer</button></div>`;
+}
+
+function packPage(ym, partner) {
+  const fam = isFam();
+  const list = confirmedIn(ym).filter(b => b.partner === partner).sort((a, b) => a.day.localeCompare(b.day) || a.s - b.s);
+  const employer = fam ? S.me.label : plabel(partner), employee = fam ? plabel(partner) : S.me.label;
+  let h = 0, amount = 0, priced = 0, pricedH = 0, meals = 0;
+  const rates = new Set();
+  const rows = list.map(b => {
+    const d = hours(b), a = b.rate != null ? d * b.rate : null;
+    h += d; if (a != null) { amount += a; priced++; pricedH += d; rates.add(+b.rate); } if (b.meal) meals++;
+    return `<tr>
+      <td>${new Date(b.day + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+      <td>${hm(b.s)} – ${hm(b.e)}${b.e > 1440 ? ' <small>(lendemain)</small>' : ''}</td>
+      <td class="num">${fmtHM(d)}</td>
+      <td class="num">${b.rate != null ? price(b.rate) : '–'}</td>
+      <td class="num">${b.kids ?? '–'}</td>
+      <td class="num">${b.meal ? 'oui' : 'non'}</td>
+      <td class="num">${a != null ? euro(a) : '–'}</td></tr>`;
+  }).join('');
+  const days = new Set(list.map(b => b.day)).size;
+  const rateTxt = !priced ? 'non renseigné' : rates.size === 1 ? price([...rates][0]) : `variable (moyenne ${price(Math.round(amount / pricedH * 100) / 100)})`;
+  return `<section class="page">
+    <header class="ph">
+      <div><b class="pbrand">✨ ${APP}</b><br><small>Récapitulatif mensuel de garde d'enfants</small></div>
+      <div class="pmonth">${monthLabel(ym)}</div>
+    </header>
+    <div class="parties">
+      <div><small>Employeur (famille)</small><b>${esc(employer)}</b></div>
+      <div><small>Salarié(e) (garde d'enfants)</small><b>${esc(employee)}</b></div>
+    </div>
+    <table class="ptable">
+      <thead><tr><th>Date</th><th>Horaires</th><th class="num">Durée</th><th class="num">Tarif net</th><th class="num">Enfants</th><th class="num">Repas fourni</th><th class="num">Montant net</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="2">Total : ${list.length} garde${list.length > 1 ? 's' : ''}</td><td class="num">${fmtHM(h)}</td><td></td><td></td><td class="num">${meals}</td><td class="num">${priced ? euro(amount) + (priced < list.length ? '*' : '') : '–'}</td></tr></tfoot>
+    </table>
+    <div class="declare">
+      <b>📋 Pour la déclaration (Pajemploi / CESU)</b>
+      <dl>
+        <dt>Nombre de jours d'activité</dt><dd>${days}</dd>
+        <dt>Nombre d'heures</dt><dd>${fmtHM(h)}${Number.isInteger(Math.round(h * 60) / 60) ? '' : ` <small>(soit ${fmtDec(h)} h)</small>`}</dd>
+        <dt>Salaire horaire net</dt><dd>${rateTxt}</dd>
+        <dt>Salaire net total indicatif</dt><dd>${priced ? euro(amount) : '–'}${priced && priced < list.length ? ` <small>(* ${list.length - priced} garde${list.length - priced > 1 ? 's' : ''} sans tarif, non comptée${list.length - priced > 1 ? 's' : ''})</small>` : ''}</dd>
+        <dt>Repas fournis par la famille</dt><dd>${meals}</dd>
+      </dl>
+    </div>
+    <p class="disclaimer">Document établi à titre indicatif par ${APP}, à partir des gardes confirmées par la famille et la nounou dans l'application.
+      Les montants sont <b>indicatifs</b> : ils ne tiennent pas compte d'éventuelles majorations (nuit, dimanche, jour férié), des congés payés,
+      d'indemnités ou d'avantages en nature (les repas fournis peuvent en constituer un). <b>La déclaration (Pajemploi, CESU) et le respect du droit
+      du travail restent à la charge de l'employeur, la famille.</b> Règles à jour : pajemploi.urssaf.fr et cesu.urssaf.fr.</p>
+    <footer class="pf">Généré le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} — ${APP}</footer>
+  </section>`;
+}
+
+function packHtml(pv) {
+  const partners = pv.partner === 'all'
+    ? [...new Set(confirmedIn(pv.month).map(b => b.partner))].map(id => ({ id, label: plabel(id) })).sort(byLabel).map(p => p.id)
+    : [pv.partner];
+  return `<div class="print-bar no-print">
+      <button data-act="pack-back">← Retour</button>
+      <button class="primary" data-act="pack-print">🖨️ Enregistrer en PDF</button>
+    </div>
+    <p class="print-help no-print">Touche « Enregistrer en PDF », puis choisis <b>Enregistrer au format PDF</b> comme imprimante (sur iPhone : Partager → Imprimer → Partager).</p>
+    <div class="pages">${partners.map(p => packPage(pv.month, p)).join('')}</div>`;
 }
 
 function notifsHtml() {
@@ -800,6 +893,7 @@ function sheetHtml() {
     case 'share': return shareSheet();
     case 'invite': return inviteSheet();
     case 'consent': return consentSheet();
+    case 'pack': return packSheet();
     default: return daySheet(sheet.date);
   }
 }
@@ -1121,6 +1215,7 @@ document.addEventListener('touchend', e => {
 // ---------- Événements ----------
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.id === 'pmonth' && sheet?.type === 'pack') { sheet.month = t.value; render(); }
   if (t.id === 'jcat') { journal.category = t.value; journal.items = null; render(); loadJournal(); }
   if (t.id === 'jactor') { journal.actor = t.value; journal.items = null; render(); loadJournal(); }
 });
@@ -1236,6 +1331,16 @@ document.addEventListener('click', async e => {
       return;
     }
     case 'lock': return act('garde_lock', { p_date: sheet.date, p_partner: d.partner });
+    case 'pack': sheet = { type: 'pack', month: d.month }; return render();
+    case 'pack-open': printView = { month: sheet.month, partner: d.partner }; sheet = null; window.scrollTo(0, 0); return render();
+    case 'pack-back': printView = null; render(); return;
+    case 'pack-print': {
+      const who = printView.partner === 'all' ? 'tous' : plabel(printView.partner);
+      const name = `Recap-garde-${printView.month}-${S.me.label}-${who}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9-]+/g, '-');
+      const old = document.title; document.title = name;    // nom proposé pour le fichier PDF
+      setTimeout(() => { window.print(); setTimeout(() => { document.title = old; }, 1000); }, 50);
+      return;
+    }
     case 'position': {
       const res = await act('garde_position', { p_date: d.date, p_family: d.partner });
       if (res) {
@@ -1395,7 +1500,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 boot();
 setInterval(() => {
   // pas de mise à jour automatique pendant qu'un panneau est ouvert, ni pendant une saisie
-  if (view !== 'app' || sheet || tab === 'admin' || document.visibilityState !== 'visible') return;
+  if (view !== 'app' || sheet || printView || tab === 'admin' || document.visibilityState !== 'visible') return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
   refresh();
 }, 10000);

@@ -28,6 +28,7 @@ Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun v
 | 👥 Cercles | Membres, invitations (WhatsApp, SMS, e-mail, copier), création de cercles avec suggestions. |
 | 💡 Idées | Boîte à idées anonyme (200 caractères) avec votes « + ». |
 | 📊 Récap | Gardes, heures et montant du mois, par partenaire. |
+| 📄 Pack administratif | Récap PDF d'un mois choisi, une page A4 par partenaire : employeur et salarié(e), jours, horaires, heures par jour et total, tarif net, montant indicatif, repas fournis, encadré « Pour la déclaration (Pajemploi / CESU) » et mentions (montants indicatifs, déclaration à la charge de l'employeur). Sans dépendance : page d'impression dédiée, puis « Enregistrer en PDF ». |
 | 🔔 Notifications | Popups, liste, notifications push (fonction Supabase `magic-push`). |
 | 📲 Appli | Installable sur l'écran d'accueil. |
 
