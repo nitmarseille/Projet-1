@@ -1,59 +1,50 @@
 # ✨ Magic Babysitt
 
-Organiser la garde des enfants entre **familles** et **nounous**.
-Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun voit dans son calendrier qui correspond, et une garde est confirmée quand les deux l'ont validée.
+Organiser la garde des enfants entre **familles** et **nounous**, au sein de **cercles de confiance** (copains, école, quartier, centre aéré…).
+Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun voit dans son agenda qui correspond dans ses cercles, et une garde est confirmée quand les deux l'ont validée.
 
-- **Familles** → « ✨ Magic Babysitt — *nom de la famille* » : voient toutes les nounous (pas les autres familles).
-- **Nounous** → « ✨ Magic Babysitt — *nom de la nounou* » : voient toutes les familles (pas les autres nounous).
-- **Admin** : nomme les codes, change les photos, génère de nouveaux codes, ajoute, active ou désactive des familles / nounous.
-- Listes triées de A à Z, les codes pas encore renommés (« Famille 3 », « Nounou 7 ») à la fin.
+## Comptes et cercles
+
+- **Connexion** : e-mail + mot de passe (adresse confirmée par e-mail) ou Google, via Supabase Auth.
+- **Une personne = un compte = un rôle** (famille ou nounou), choisi à l'inscription et définitif.
+- **Familles** : inscription libre ; un cercle personnel « 🏠 Les nounous de … » est créé automatiquement.
+- **Nounous** : inscription uniquement avec le **lien d'invitation** d'une famille (usage unique, 7 jours ; on sait qui a invité qui).
+- **Cercles** : créés par les familles, qui en sont toutes co-propriétaires (inviter / retirer familles et nounous, renommer). Une famille ne voit que les nounous de ses cercles, une nounou que les besoins des familles de ses cercles ; les familles ne voient pas les besoins des autres familles, les nounous ne se voient pas entre elles.
+- **Admin** : droits en plus d'un compte famille ou nounou. L'admin principal est défini par une ligne SQL hors du dépôt (`garde_config.root_admin_email`) ; il peut nommer d'autres admins. Onglet 🛡️ : comptes (actif / inactif, admin, nom, photo), cercles, encart publicitaire.
+- **Pages légales** (`legal/`) : mentions légales, CGU, politique de confidentialité, acceptation obligatoire à l'inscription (version et date enregistrées).
 
 ## Fonctionnalités
 
 | | |
 |---|---|
-| 📅 Calendrier | Créneaux : Sortie d'école (17h30–19h30), Soirée (19h30–23h30), Soirée complète (17h30–23h30), ou **créneau spécial** aux heures choisies (fin après minuit possible). Une dispo couvre un besoin si ses heures l'englobent. On glisse le calendrier à gauche / à droite pour changer de mois. Un jour passé reste modifiable 7 jours. |
-| 👶 Conditions | La famille indique le **nombre d'enfants**, le **tarif horaire proposé** et si le **repas de la nounou est inclus** ; la nounou les voit avant de valider. |
-| 📞 Coordonnées | La famille indique son **téléphone** et l'**adresse de la garde** ; la nounou ne les voit que pour une garde confirmée, **à partir du jour même**. Modifiables à tout moment sans remettre la garde en cause. |
-| 🗓️ À venir | Onglet listant les gardes confirmées, à valider, en attente, et ses créneaux encore sans garde. |
-| 💡 Idées | Onglet boîte à idées : propositions anonymes (200 caractères), votes « + » sur les idées des autres. Seul l'admin voit les auteurs. |
-| 📣 Annonces | Encart en haut de l'écran : l'admin y met une image et un lien (sinon emplacement vide). |
-| ⛔ Actif / inactif | Un compte désactivé ne peut plus se connecter, disparaît des listes ; ses gardes à venir sont annulées avec notification. |
-| 🧑‍🍼 Vignettes | Photo de profil (ou initiales) ; touche une vignette pour filtrer le calendrier sur cette personne. |
-| 🔒 Validation | Les deux côtés valident → garde confirmée. Une famille peut valider plusieurs nounous : la première qui confirme l'emporte, les autres sont prévenues. |
-| ❌ Annulation | Annuler une garde confirmée envoie une alerte spéciale (bandeau rouge, notification persistante, vibration). |
-| 🔁 Récurrence | « Tous les mardis, sortie d'école, jusqu'au … » en une fois. |
-| 📊 Récap | Sous le calendrier, pour le mois affiché : gardes confirmées, heures et montant (heures × tarif), par famille / nounou. |
-| 🔔 Notifications | Popups dans l'appli + liste sous le calendrier + **notifications push** même appli fermée. |
-| 📲 Appli | S'installe sur l'écran d'accueil (Android et iPhone). |
+| 📅 Agenda | Sortie d'école (17h30–19h30), Soirée (19h30–23h30), Soirée complète (17h30–23h30) ou **créneau spécial**. Une dispo couvre un besoin si ses heures l'englobent. Glisser pour changer de mois. Un jour passé reste modifiable 7 jours. |
+| 👶 Conditions | Nombre d'enfants, tarif horaire net proposé, repas inclus ; la nounou les voit avant de valider. |
+| 📞 Coordonnées | Téléphone et adresse de la famille transmis à la nounou seulement pour une garde confirmée, à partir du jour même. |
+| 🔒 Validation | En deux temps ; annulation d'une garde confirmée = alerte spécifique. |
+| 🗓️ À venir | Gardes confirmées, à valider, en attente, créneaux sans garde. |
+| 👥 Cercles | Membres, invitations (WhatsApp, SMS, e-mail, copier), création de cercles avec suggestions. |
+| 💡 Idées | Boîte à idées anonyme (200 caractères) avec votes « + ». |
+| 📊 Récap | Gardes, heures et montant du mois, par partenaire. |
+| 🔔 Notifications | Popups, liste, notifications push (fonction Supabase `magic-push`). |
+| 📲 Appli | Installable sur l'écran d'accueil. |
 
 ## Architecture
 
-- `index.html`, `sw.js`, `manifest.webmanifest`, icônes : site statique servi par **GitHub Pages**.
-- `supabase.sql` : base de données et toutes les règles, dans **Supabase**. Les tables sont fermées ; l'appli n'appelle que des fonctions qui vérifient le code d'accès.
-- `supabase/functions/magic-push/index.ts` : fonction Supabase qui envoie les notifications push (Web Push, sans dépendance).
+- `index.html`, `app.css`, `app.js`, `sw.js`, `manifest.webmanifest`, icônes, `legal/` : site statique (GitHub Pages).
+- `vendor/supabase-js-2.119.0.js` : bibliothèque Supabase, **copie locale à version figée** (licence MIT, voir `vendor/supabase-js-LICENSE`).
+- `supabase.sql` : schéma et règles métier en fonctions SQL. Elles identifient l'utilisateur par `auth.uid()` ; les tables sont fermées (RLS) ; seules les fonctions sont appelables, par un utilisateur connecté. Script rejouable sans perte de données.
+- `supabase/functions/magic-push/index.ts` : envoi des notifications push (Web Push, sans dépendance).
 
 ## Mise en place
 
-1. **Base** : Supabase → SQL Editor → New query → coller les 3 lignes de `supabase-install.sql` (elles téléchargent et exécutent `supabase.sql`) → **Run**. Sur ordinateur, on peut aussi coller `supabase.sql` directement. Le résultat affiche les 21 codes (10 familles, 10 nounous, 1 admin). Relancer le script ne change ni les codes ni les données.
-2. **Fonction push** : Supabase → Edge Functions → *Deploy a new function* → *Via Editor* → nom **`magic-push`** → coller `supabase/functions/magic-push/index.ts` → **Deploy**. Puis dans ses réglages, **désactiver « Verify JWT »** (c'est la base qui l'appelle, sans jeton).
-3. **Site** : GitHub → Settings → Pages → branche `main`, dossier `/ (root)`.
-4. Se connecter avec le **code admin** pour nommer les familles / nounous et partager les codes.
-
-Les clés des notifications push sont générées automatiquement au premier lancement (stockées dans la base, jamais dans le dépôt).
-
-> Sur iPhone, les notifications push ne marchent qu'une fois l'appli ajoutée à l'écran d'accueil (Safari → Partager → « Sur l'écran d'accueil »), puis ouverte depuis l'icône.
+Voir **[docs/configuration-supabase.md](docs/configuration-supabase.md)** : installation de la base (3 lignes de `supabase-install.sql`), admin principal, e-mail + mot de passe, envoi des e-mails par Gmail, connexion Google.
+Fonction push : Supabase → Edge Functions → *Deploy a new function* → *Via Editor* → nom `magic-push` → coller `supabase/functions/magic-push/index.ts` → Deploy, puis désactiver « Verify JWT ».
 
 ## Production et recette (UAT)
 
 | Environnement | Adresse | Code source | Base Supabase |
 |---|---|---|---|
-| Production | https://nitmarseille.github.io/Projet-1/app/ (la racine `/Projet-1/` y redirige) | branche `main` | projet principal |
+| Production | https://nitmarseille.github.io/Projet-1/app/ (la racine y redirige) | branche `main` | projet principal |
 | Recette (UAT) | https://nitmarseille.github.io/Projet-1/uat/ | branche de développement | projet de test |
 
-- Le workflow `.github/workflows/pages.yml` publie les deux à chaque push sur `main` ou sur la branche de développement (ou à la main : onglet *Actions* → *Publication (prod + UAT)* → *Run workflow*).
-- Production (`/app/`) et recette (`/uat/`) sont dans deux dossiers séparés : elles s'installent comme **deux applis indépendantes** sur un même téléphone (icône « UAT » orange pour la recette).
-- L'appli choisit sa base selon l'adresse (`/uat/` → base de test, voir `ENVS` dans `index.html`), affiche un badge **UAT** orange, et garde ses propres codes sur le téléphone : impossible de mélanger test et production.
-- Mise en place : GitHub → *Settings → Pages → Source : GitHub Actions* ; puis *Settings → Environments → github-pages* : autoriser aussi la branche de développement à déployer.
-- Base de test : un 2ᵉ projet Supabase, initialisé avec les mêmes 3 lignes de `supabase-install.sql`. Il utilise la fonction `magic-push` du projet principal pour les notifications push (rien à redéployer).
-- Les projets Supabase gratuits se mettent en pause après 7 jours sans activité : la recette peut demander un clic sur *Restore* dans Supabase.
+Le workflow `.github/workflows/pages.yml` publie les deux à chaque push. L'appli choisit sa base selon l'adresse, affiche un badge **UAT** en recette, et les deux s'installent comme deux applis distinctes (icône orange « UAT » pour la recette).
