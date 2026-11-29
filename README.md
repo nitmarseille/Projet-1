@@ -4,19 +4,23 @@ Organiser la garde des enfants entre **familles** et **nounous**.
 Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun voit dans son calendrier qui correspond, et une garde est confirmée quand les deux l'ont validée.
 
 - **Familles** → « ✨ Magic Babysitt — *nom de la famille* » : voient toutes les nounous (pas les autres familles).
-- **Nounous** → « ✨ Magic BBsit — *nom de la nounou* » : voient toutes les familles (pas les autres nounous).
-- **Admin** : nomme les codes, change les photos, génère de nouveaux codes, ajoute des familles / nounous.
+- **Nounous** → « ✨ Magic Babysitt — *nom de la nounou* » : voient toutes les familles (pas les autres nounous).
+- **Admin** : nomme les codes, change les photos, génère de nouveaux codes, ajoute, active ou désactive des familles / nounous.
+- Listes triées de A à Z, les codes pas encore renommés (« Famille 3 », « Nounou 7 ») à la fin.
 
 ## Fonctionnalités
 
 | | |
 |---|---|
-| 📅 Calendrier | Créneaux : Sortie d'école (17h30–19h30), Soirée (19h30–23h30), Soirée complète (17h30–23h30). |
+| 📅 Calendrier | Créneaux : Sortie d'école (17h30–19h30), Soirée (19h30–23h30), Soirée complète (17h30–23h30), ou **créneau spécial** aux heures choisies (fin après minuit possible). Une dispo couvre un besoin si ses heures l'englobent. On glisse le calendrier à gauche / à droite pour changer de mois. Un jour passé reste modifiable 7 jours. |
+| 👶 Conditions | La famille indique le **nombre d'enfants** et le **tarif horaire proposé** ; la nounou les voit avant de valider. |
+| 📣 Annonces | Emplacement réservé en haut de l'écran pour de futures annonces du quartier (vide pour l'instant). |
+| ⛔ Actif / inactif | Un compte désactivé ne peut plus se connecter, disparaît des listes ; ses gardes à venir sont annulées avec notification. |
 | 🧑‍🍼 Vignettes | Photo de profil (ou initiales) ; touche une vignette pour filtrer le calendrier sur cette personne. |
 | 🔒 Validation | Les deux côtés valident → garde confirmée. Une famille peut valider plusieurs nounous : la première qui confirme l'emporte, les autres sont prévenues. |
 | ❌ Annulation | Annuler une garde confirmée envoie une alerte spéciale (bandeau rouge, notification persistante, vibration). |
 | 🔁 Récurrence | « Tous les mardis, sortie d'école, jusqu'au … » en une fois. |
-| 📊 Récap | Sous le calendrier, pour le mois affiché : gardes confirmées et heures, par famille / nounou. |
+| 📊 Récap | Sous le calendrier, pour le mois affiché : gardes confirmées, heures et montant (heures × tarif), par famille / nounou. |
 | 🔔 Notifications | Popups dans l'appli + liste sous le calendrier + **notifications push** même appli fermée. |
 | 📲 Appli | S'installe sur l'écran d'accueil (Android et iPhone). |
 
