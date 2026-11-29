@@ -1,5 +1,5 @@
 -- =====================================================================
---  ✨ Magic Babysitt — script Supabase (v5 : comptes Supabase Auth + cercles)
+--  ✨ Magic Babysitt — script Supabase (v6 : comptes, cercles, alertes de besoins)
 --  Installation : les 3 lignes de supabase-install.sql (SQL Editor > Run).
 --  Rejouable sans perte de données. La 1re exécution supprime l'ancien modèle
 --  à codes d'accès (v1 à v4) : remise à zéro unique, prévue pour cette version.
@@ -133,6 +133,7 @@ create table if not exists garde_bookings (    -- validation d'une paire famille
   unique (day, family_id, nanny_id)
 );
 create index if not exists garde_bookings_nanny on garde_bookings (nanny_id, day);
+alter table garde_slots add column if not exists reminded_at timestamptz;   -- famille : alerte « moins de 48 h » déjà envoyée
 
 create table if not exists garde_notifs (
   id uuid primary key default gen_random_uuid(),
@@ -239,6 +240,11 @@ language sql stable security definer set search_path = public as $$
 
 create or replace function garde_today() returns date
 language sql stable as $$ select (now() at time zone 'Europe/Paris')::date $$;
+
+-- Un créneau est urgent quand il commence dans moins de 48 h (heure de Paris)
+create or replace function garde_is_urgent(d date, s int) returns boolean
+language sql stable as $$
+  select ((d + make_interval(mins => s)) at time zone 'Europe/Paris') between now() and now() + interval '48 hours' $$;
 
 create or replace function garde_covers(ns int, ne int, os int, oe int) returns boolean
 language sql immutable as $$ select os <= ns and oe >= ne $$;
@@ -384,10 +390,12 @@ begin
         when 'cancel' then '❌ Garde annulée'
         when 'confirmed' then '✅ Garde confirmée'
         when 'lock' then '👉 Garde à valider'
+        when 'urgent' then '⚠️ Besoin urgent (moins de 48 h)'
+        when 'need' then '🆕 Nouveau besoin dans tes cercles'
         else '✨ Magic Babysitt' end,
       'body', new.text,
       'tag', new.id,
-      'urgent', new.type = 'cancel');
+      'urgent', new.type in ('cancel', 'urgent'));
   exception when others then null;
   end;
   return new;
@@ -396,7 +404,7 @@ end $$;
 drop trigger if exists garde_notifs_push on garde_notifs;
 create trigger garde_notifs_push after insert on garde_notifs for each row execute function garde_push_trigger();
 
--- Changer son créneau d'un jour. Renvoie 'changed', 'same' ou 'locked'.
+-- Changer son créneau d'un jour. Renvoie 'created' (nouveau créneau), 'changed', 'same' ou 'locked'.
 -- Les coordonnées (téléphone, adresse) peuvent changer même après validation.
 create or replace function garde_apply_slot(me garde_profiles, p_date date, p_slot text,
   p_start int, p_end int, p_kids int, p_rate numeric, p_meal boolean, p_phone text, p_address text) returns text
@@ -451,7 +459,7 @@ begin
     values (me.id, p_date, p_slot, s, e, k, r, ml, ph, ad)
     on conflict (profile_id, day) do update
       set slot = excluded.slot, start_min = excluded.start_min, end_min = excluded.end_min, kids = excluded.kids,
-          rate = excluded.rate, meal = excluded.meal, phone = excluded.phone, address = excluded.address;
+          rate = excluded.rate, meal = excluded.meal, phone = excluded.phone, address = excluded.address, reminded_at = null;
     if me.role = 'famille' then
       update garde_profiles set kids_default = k, rate_default = coalesce(r, rate_default), meal_default = ml,
         phone_default = coalesce(ph, phone_default), address_default = coalesce(ad, address_default) where id = me.id;
@@ -462,7 +470,37 @@ begin
     perform garde_notify(case me.role when 'famille' then b.nanny_id else b.family_id end, 'change', p_date,
       me.label || ' a modifié son créneau du ' || garde_fr_date(p_date) || ' : ta validation a été retirée.');
   end loop;
-  return 'changed';
+  return case when cur.profile_id is null and p_slot is not null then 'created' else 'changed' end;
+end $$;
+
+-- Prévenir les nounous des cercles d'une famille de nouveaux besoins (une seule notification pour plusieurs dates)
+create or replace function garde_notify_new_needs(me garde_profiles, p_days date[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare n int := coalesce(cardinality(p_days), 0); d0 date; d1 date; s garde_slots; urg boolean; txt text; nanny uuid; dows text;
+begin
+  if me.role <> 'famille' or n = 0 then return; end if;
+  select min(x), max(x) into d0, d1 from unnest(p_days) x;
+  select * into s from garde_slots where profile_id = me.id and day = d0;
+  if not found then return; end if;
+  urg := exists (select 1 from garde_slots gs where gs.profile_id = me.id and gs.day = any (p_days) and garde_is_urgent(gs.day, gs.start_min));
+  if n = 1 then
+    txt := me.label || ' cherche une nounou le ' || garde_fr_date(d0) || ' : '
+        || garde_slot_text(s.slot, s.start_min, s.end_min) || garde_terms(s.kids, s.rate, s.meal) || '.';
+  else
+    select string_agg(w, ', ' order by k) into dows from (
+      select distinct extract(isodow from x)::int as k,
+        (array['lundis','mardis','mercredis','jeudis','vendredis','samedis','dimanches'])[extract(isodow from x)::int] as w
+      from unnest(p_days) x) t;
+    txt := me.label || ' cherche une nounou pour ' || n || ' dates (les ' || dows || ', du ' || garde_fr_date(d0)
+        || ' au ' || garde_fr_date(d1) || ') : ' || garde_slot_text(s.slot, s.start_min, s.end_min) || garde_terms(s.kids, s.rate, s.meal) || '.';
+  end if;
+  txt := case when urg then '⚠️ URGENT, moins de 48 h ! ' else '🆕 ' end || txt;
+  for nanny in select p.id from garde_profiles p where p.role = 'nounou' and p.active and garde_share_circle(me.id, p.id) loop
+    perform garde_notify(nanny, case when urg then 'urgent' else 'need' end, d0, txt);
+  end loop;
+  if urg then
+    update garde_slots set reminded_at = now() where profile_id = me.id and day = any (p_days) and garde_is_urgent(day, start_min);
+  end if;
 end $$;
 
 -- Encart publicitaire (métadonnées légères, l'image est demandée à part)
@@ -616,12 +654,14 @@ begin
     ), '{}'),
     'mine', coalesce((
       select jsonb_object_agg(day, jsonb_build_object('slot', slot, 's', start_min, 'e', end_min, 'kids', kids, 'rate', rate,
-                                                      'meal', meal, 'phone', phone, 'address', address))
+                                                      'meal', meal, 'phone', phone, 'address', address,
+                                                      'urgent', me.role = 'famille' and garde_is_urgent(day, start_min)))
       from garde_slots where profile_id = me.id and day >= t - 400), '{}'),
     'others', coalesce((
       select jsonb_object_agg(d, arr) from (
         select s.day::text as d, jsonb_agg(jsonb_build_object(
           'id', s.profile_id, 'slot', s.slot, 's', s.start_min, 'e', s.end_min, 'kids', s.kids, 'rate', s.rate, 'meal', s.meal,
+          'urgent', orole = 'famille' and garde_is_urgent(s.day, s.start_min),
           'taken', coalesce((select jsonb_agg(jsonb_build_array(b.start_min, b.end_min)) from garde_bookings b
                              where b.day = s.day and b.lock_family and b.lock_nanny
                                and ((orole = 'nounou' and b.nanny_id = s.profile_id and b.family_id <> me.id)
@@ -681,13 +721,13 @@ create or replace function garde_set_slot(p_date date, p_slot text,
   p_start int default null, p_end int default null, p_kids int default null, p_rate numeric default null,
   p_meal boolean default null, p_phone text default null, p_address text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare me garde_profiles := garde_me();
+declare me garde_profiles := garde_me(); r text;
 begin
   perform garde_check_date(p_date);
   if p_slot is not null and p_slot not in ('sortie', 'soiree', 'complete', 'custom') then raise exception 'Créneau inconnu'; end if;
-  if garde_apply_slot(me, p_date, p_slot, p_start, p_end, p_kids, p_rate, p_meal, p_phone, p_address) = 'locked' then
-    raise exception 'Tu as validé une garde ce jour-là : retire ta validation d''abord.';
-  end if;
+  r := garde_apply_slot(me, p_date, p_slot, p_start, p_end, p_kids, p_rate, p_meal, p_phone, p_address);
+  if r = 'locked' then raise exception 'Tu as validé une garde ce jour-là : retire ta validation d''abord.'; end if;
+  if r = 'created' and p_date >= garde_today() then perform garde_notify_new_needs(me, array[p_date]); end if;
   return garde_state();
 end $$;
 
@@ -695,7 +735,7 @@ create or replace function garde_set_recurring(p_weekdays int[], p_slot text, p_
   p_start int default null, p_end int default null, p_kids int default null, p_rate numeric default null,
   p_meal boolean default null, p_phone text default null, p_address text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare me garde_profiles := garde_me(); d date; r text; n_changed int := 0; n_locked int := 0;
+declare me garde_profiles := garde_me(); d date; r text; n_changed int := 0; n_locked int := 0; created date[] := '{}';
   d_from date := greatest(p_from, garde_today());
 begin
   if p_slot is not null and p_slot not in ('sortie', 'soiree', 'complete', 'custom') then raise exception 'Créneau inconnu'; end if;
@@ -705,10 +745,12 @@ begin
   for d in select g::date from generate_series(d_from, p_to, interval '1 day') g loop
     if extract(isodow from d)::int = any (p_weekdays) then
       r := garde_apply_slot(me, d, p_slot, p_start, p_end, p_kids, p_rate, p_meal, p_phone, p_address);
-      if r = 'changed' then n_changed := n_changed + 1; elsif r = 'locked' then n_locked := n_locked + 1; end if;
+      if r in ('changed', 'created') then n_changed := n_changed + 1; elsif r = 'locked' then n_locked := n_locked + 1; end if;
+      if r = 'created' then created := created || d; end if;
       select * into me from garde_profiles where id = me.id;
     end if;
   end loop;
+  perform garde_notify_new_needs(me, created);   -- une seule notification groupée
   return garde_state() || jsonb_build_object('result', jsonb_build_object('changed', n_changed, 'locked', n_locked));
 end $$;
 
@@ -801,6 +843,74 @@ declare me garde_profiles := garde_me();
 begin
   update garde_notifs set read = true where recipient_id = me.id and (p_ids is null or id = any (p_ids));
   return garde_state();
+end $$;
+
+-- « Je me positionne » (nounou) : crée ou élargit sa dispo pour couvrir le besoin de la famille, puis valide.
+create or replace function garde_position(p_date date, p_family uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare me garde_profiles := garde_me(); fs garde_slots; ns garde_slots; s int; e int; sl text;
+begin
+  if me.role <> 'nounou' then raise exception 'Réservé aux nounous'; end if;
+  perform garde_check_date(p_date);
+  if not garde_visible(me, p_family) then raise exception 'Famille inconnue, désactivée ou hors de tes cercles'; end if;
+  select * into fs from garde_slots where profile_id = p_family and day = p_date;
+  if not found then raise exception 'Cette famille n''a pas de besoin ce jour-là'; end if;
+  select * into ns from garde_slots where profile_id = me.id and day = p_date;
+  if not found then
+    perform garde_apply_slot(me, p_date, fs.slot,
+      case when fs.slot = 'custom' then fs.start_min end, case when fs.slot = 'custom' then fs.end_min % 1440 end,
+      null, null, null, null, null);
+  elsif not garde_covers(fs.start_min, fs.end_min, ns.start_min, ns.end_min) then
+    if exists (select 1 from garde_bookings where day = p_date and nanny_id = me.id and lock_nanny) then
+      raise exception 'Tu as déjà validé une garde ce jour-là : élargis ta disponibilité toi-même si tu peux assurer les deux.';
+    end if;
+    s := least(fs.start_min, ns.start_min); e := greatest(fs.end_min, ns.end_min);
+    if e - s > 16 * 60 then raise exception 'Créneau trop long (16 h maximum)'; end if;
+    sl := case when s = 1050 and e = 1410 then 'complete' when s = 1050 and e = 1170 then 'sortie'
+               when s = 1170 and e = 1410 then 'soiree' else 'custom' end;
+    -- élargissement : la nouvelle dispo englobe l'ancienne, les validations en cours restent valables
+    update garde_slots set slot = sl, start_min = s, end_min = e where profile_id = me.id and day = p_date;
+  end if;
+  return garde_lock(p_date, p_family);
+end $$;
+
+-- Tâche planifiée : relance des besoins à moins de 48 h toujours sans nounou confirmée
+create or replace function garde_cron_reminders() returns int
+language plpgsql security definer set search_path = public as $$
+declare s record; nanny uuid; n int := 0; txt text;
+begin
+  for s in select gs.*, p.label from garde_slots gs join garde_profiles p on p.id = gs.profile_id
+           where p.role = 'famille' and p.active and gs.reminded_at is null
+             and gs.day between garde_today() and garde_today() + 2 and garde_is_urgent(gs.day, gs.start_min)
+             and not exists (select 1 from garde_bookings b where b.family_id = gs.profile_id and b.day = gs.day and b.lock_family and b.lock_nanny)
+  loop
+    txt := '⚠️ URGENT, moins de 48 h ! ' || s.label || ' cherche toujours une nounou le ' || garde_fr_date(s.day) || ' : '
+        || garde_slot_text(s.slot, s.start_min, s.end_min) || garde_terms(s.kids, s.rate, s.meal) || '.';
+    for nanny in select p.id from garde_profiles p where p.role = 'nounou' and p.active and garde_share_circle(s.profile_id, p.id) loop
+      perform garde_notify(nanny, 'urgent', s.day, txt);
+    end loop;
+    perform garde_notify(s.profile_id, 'urgent', s.day, '⚠️ Ton besoin du ' || garde_fr_date(s.day) || ' ('
+      || garde_slot_text(s.slot, s.start_min, s.end_min) || ') n''a pas encore de nounou confirmée : les nounous de tes cercles ont été relancées.');
+    update garde_slots set reminded_at = now() where profile_id = s.profile_id and day = s.day;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Tâche planifiée : durées de conservation (politique de confidentialité)
+create or replace function garde_cron_purge() returns void
+language sql security definer set search_path = public as $$
+  delete from garde_bookings where day < garde_today() - 730;
+  delete from garde_slots where day < garde_today() - 730;
+  delete from garde_notifs where ts < now() - interval '90 days';
+  delete from garde_invites where expires_at < now() - interval '30 days';
+$$;
+
+do $$ begin
+  create extension if not exists pg_cron;
+  execute $c$select cron.schedule('magic-babysitt-relances', '*/15 * * * *', 'select public.garde_cron_reminders()')$c$;
+  execute $c$select cron.schedule('magic-babysitt-purge', '17 3 * * *', 'select public.garde_cron_purge()')$c$;
+exception when others then raise notice 'pg_cron indisponible : relances et purge automatiques désactivées (%)', sqlerrm;
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -1174,7 +1284,7 @@ grant execute on function
   garde_state(), garde_photos(uuid[]), garde_set_photo(text, uuid),
   garde_set_slot(date, text, int, int, int, numeric, boolean, text, text),
   garde_set_recurring(int[], text, date, date, int, int, int, numeric, boolean, text, text),
-  garde_lock(date, uuid), garde_unlock(date, uuid), garde_read(uuid[]),
+  garde_lock(date, uuid), garde_unlock(date, uuid), garde_read(uuid[]), garde_position(date, uuid),
   garde_circles(), garde_circle_create(text), garde_circle_rename(int, text), garde_circle_remove(int, uuid),
   garde_circle_leave(int), garde_invite_create(int, text), garde_invite_revoke(int), garde_invite_accept(text),
   garde_invite_preview(text),

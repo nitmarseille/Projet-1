@@ -372,12 +372,40 @@ function partnerRows(date) {
   }).sort(byLabel);
 }
 
+// Nounou : besoins urgents (< 48 h) des familles de ses cercles, sans garde confirmée de son côté
+function urgentNeeds() {
+  if (isFam()) return [];
+  const out = [];
+  Object.entries(S.others).forEach(([day, rows]) => rows.forEach(r => {
+    if (!r.urgent || r.taken.length) return;
+    const b = S.bookings.find(x => x.day === day && x.partner === r.id);
+    if (b && b.mine) return;
+    out.push({ day, ...r, label: plabel(r.id), theirs: !!(b && b.theirs) });
+  }));
+  return out.sort((a, b) => a.day.localeCompare(b.day) || a.s - b.s);
+}
+function urgentHtml() {
+  const list = urgentNeeds();
+  if (!list.length) return '';
+  return `<section class="card urgent-card"><h3>⚠️ Besoin${list.length > 1 ? 's' : ''} urgent${list.length > 1 ? 's' : ''} dans tes cercles</h3>
+    <p class="note">Ces gardes commencent dans moins de 48 h et n'ont pas encore de nounou.</p>
+    ${list.map(u => `<div class="prow">
+      ${avatar(u.id, u.label)}
+      <div class="info"><strong>${esc(u.label)}</strong><small>📅 ${fr(u.day)} · ${slotText(u)}</small>
+        <small>${[kidsTxt(u.kids), u.rate != null ? `💶 ${price(u.rate)}` : '', u.meal ? '🍽️ repas inclus' : ''].filter(Boolean).join(' · ')}</small></div>
+      <button class="primary" data-act="position" data-date="${u.day}" data-partner="${u.id}">🙋 Je me positionne</button>
+    </div>`).join('')}
+  </section>`;
+}
+
 function cellInfo(date) {
   const fam = isFam();
   let rows = editable(date) ? partnerRows(date) : [];
   let bs = S.bookings.filter(b => b.day === date);
   if (focus) { rows = rows.filter(r => r.id === focus); bs = bs.filter(b => b.partner === focus); }
   const conf = bs.filter(b => b.mine && b.theirs);
+  const urgent = !conf.length && (fam ? !!S.mine[date]?.urgent : rows.some(r => r.urgent && !r.taken.length));
+  if (urgent) return ['urgent', `<span class="bd urg">⚠️ Urgent</span>`];
   if (conf.length) return ['confirmed', `<span class="avs">${conf.map(b => avatar(b.partner, plabel(b.partner), 'xs')).join('')}<span class="lk">🔒</span></span>`];
   if (bs.some(b => b.theirs && !b.mine)) return ['tovalidate', '<span class="bd">👉 À valider</span>'];
   if (bs.some(b => b.mine)) return ['pending', '<span class="bd">⏳ Attente</span>'];
@@ -490,7 +518,7 @@ function mainHtml(unread) {
   const top = `${adHtml()}
     ${cancels.map(n => `<div class="alert"><p>${esc(n.text)}</p><button data-act="ack" data-id="${n.id}">J'ai vu</button></div>`).join('')}
     <nav class="tabs">${tabs.map(([k, i, l, n]) => `<button class="${tab === k ? 'sel' : ''}" data-act="tab" data-tab="${k}"><i>${i}</i>${l}${n ? `<b>${n}</b>` : ''}</button>`).join('')}</nav>`;
-  if (tab === 'next') return `<main>${top}${upcomingHtml()}</main>`;
+  if (tab === 'next') return `<main>${top}${urgentHtml()}${upcomingHtml()}</main>`;
   if (tab === 'ideas') return `<main>${top}${ideasHtml()}</main>`;
   if (tab === 'circles') return `<main>${top}${circlesHtml()}</main>`;
   if (tab === 'admin') return `<main>${top}${adminHtml()}</main>`;
@@ -510,6 +538,7 @@ function mainHtml(unread) {
   }
   return `<main>
     ${top}
+    ${urgentHtml()}
     <div class="strip">
       <h2>${fam ? 'Les nounous de mes cercles' : 'Les familles de mes cercles'}</h2>
       ${partners.length ? `<div class="chips">
@@ -853,14 +882,20 @@ function daySheet(date) {
     busy: fam ? 'Déjà prise sur ce créneau' : 'A déjà trouvé une nounou',
     partial: fam ? 'Ne couvre qu\'une partie de ton créneau' : 'Tu ne couvres qu\'une partie de son créneau', nomatch: 'Créneaux différents',
   };
+  const position = id => `<button class="primary" data-act="position" data-date="${date}" data-partner="${id}">🙋 Je me positionne</button>`;
   const btn = r => ({
     confirmed: `<button class="danger" data-act="unlock" data-partner="${r.id}">Annuler</button>`,
     waiting: `<button data-act="unlock" data-partner="${r.id}">Retirer</button>`,
     tovalidate: `<button class="primary" data-act="lock" data-partner="${r.id}">🔒 Valider</button>`,
     match: `<button class="primary" data-act="lock" data-partner="${r.id}">🔒 Valider</button>`,
-  }[r.st] || '');
+  }[r.st] || (!fam && !iLocked && ['noslot', 'partial', 'nomatch'].includes(r.st) ? position(r.id) : ''));
   const changed = draftChanged(dr, mine);
+  const myConf = S.bookings.some(b => b.day === date && b.mine && b.theirs);
+  const urgentBox = fam
+    ? (mine?.urgent && !myConf ? '<div class="urgent-box">⚠️ <b>Moins de 48 h</b> : les nounous de tes cercles ont reçu une alerte urgente.</div>' : '')
+    : (rows.some(r => r.urgent && !r.taken.length && r.st !== 'confirmed') ? '<div class="urgent-box">⚠️ <b>Besoin urgent</b> : la garde commence dans moins de 48 h.</div>' : '');
   return `<h3>${fr(date)}</h3>
+    ${urgentBox}
     ${date < S.today ? `<p class="mu">📅 Jour passé : modifiable jusqu'au ${fr(addDays(date, EDIT_DAYS))}.</p>` : ''}
     <strong>${fam ? 'Mon besoin' : 'Ma disponibilité'}</strong>${iLocked ? ' 🔒' : ''}
     ${slotForm(dr, { disabled: iLocked })}
@@ -869,7 +904,7 @@ function daySheet(date) {
     <strong class="section-t">${fam ? 'Nounous de mes cercles disponibles ce jour' : 'Familles de mes cercles qui cherchent ce jour'}</strong>
     ${rows.length ? rows.map(r => `<div class="prow st-${r.st}">
         ${avatar(r.id, r.label)}
-        <div class="info"><strong>${esc(r.label)}</strong>
+        <div class="info"><strong>${esc(r.label)}</strong>${!fam && r.urgent && !r.taken?.length && r.st !== 'confirmed' ? ' <span class="role-chip urg">⚠️ URGENT</span>' : ''}
           <small>${slotText(r)}</small>
           ${!fam ? `<small>${[kidsTxt(r.kids), r.rate != null ? `💶 ${price(r.rate)}` : '', r.meal ? '🍽️ repas inclus' : ''].filter(Boolean).join(' · ')}</small>` : ''}
           ${contactLine(date, r)}
@@ -1089,7 +1124,10 @@ document.addEventListener('click', async e => {
       const dr = sheet.draft;
       if (dr.slot === 'custom' && dr.e % 1440 === dr.s % 1440) return toast("L'heure de fin doit être différente de l'heure de début");
       const res = await act('garde_set_slot', { p_date: sheet.date, ...draftParams(dr) });
-      if (res && sheet?.type === 'day') { sheet.draft = newDraft(S.mine[sheet.date]); render(); toast(dr.slot ? '✓ Créneau enregistré' : 'Créneau retiré'); }
+      if (res && sheet?.type === 'day') {
+        sheet.draft = newDraft(S.mine[sheet.date]); render();
+        toast(!dr.slot ? 'Créneau retiré' : isFam() && S.mine[sheet.date]?.urgent ? '⚠️ Besoin dans moins de 48 h : alerte urgente envoyée aux nounous de tes cercles' : '✓ Créneau enregistré');
+      }
       return;
     }
     case 'recur-apply': {
@@ -1103,6 +1141,14 @@ document.addEventListener('click', async e => {
       return;
     }
     case 'lock': return act('garde_lock', { p_date: sheet.date, p_partner: d.partner });
+    case 'position': {
+      const res = await act('garde_position', { p_date: d.date, p_family: d.partner });
+      if (res) {
+        if (sheet?.type === 'day' && sheet.date === d.date) { sheet.draft = newDraft(S.mine[d.date]); render(); }   // dispo créée ou élargie
+        toast(`🙋 C'est noté : ${plabel(d.partner)} est prévenue, il reste à sa validation.`);
+      }
+      return;
+    }
     case 'unlock': {
       const b = S.bookings.find(x => x.day === sheet.date && x.partner === d.partner);
       if (b && b.mine && b.theirs && !confirm(`Annuler la garde confirmée du ${fr(sheet.date)} avec ${plabel(d.partner)} ?\nUne notification d'annulation lui sera envoyée.`)) return;

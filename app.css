@@ -228,3 +228,13 @@ a.ad-slot.ad-on, div.ad-slot.ad-on { height: auto; border: 0; background: none; 
 .addrow { display: flex; gap: 6px; margin-top: 8px; }
 .addrow select { flex: 1; min-width: 0; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .legal-foot { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 0; }
+/* Besoins urgents (moins de 48 h) */
+.cell.s-urgent { border-color: #e65100; background: #fff3e0; animation: urgentPulse 2s ease-in-out infinite; }
+@keyframes urgentPulse { 50% { box-shadow: 0 0 0 3px #ffb74d inset; } }
+.bd.urg { color: #e65100; }
+.urgent-card { border: 2px solid #ffb74d; background: #fff8ee; }
+.urgent-card h3 { color: #e65100; }
+.urgent-box { background: #fff3e0; border: 1px solid #ffb74d; color: #b23c00; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
+.role-chip.urg { background: #ffe0b2; color: #b23c00; }
+.popup.urgent { background: #e65100; } .popup.need { background: var(--accent); }
+.notif.urgent { color: #b23c00; }

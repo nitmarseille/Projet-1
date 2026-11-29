@@ -21,6 +21,8 @@ Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun v
 | 👶 Conditions | Nombre d'enfants, tarif horaire net proposé, repas inclus ; la nounou les voit avant de valider. |
 | 📞 Coordonnées | Téléphone et adresse de la famille transmis à la nounou seulement pour une garde confirmée, à partir du jour même. |
 | 🔒 Validation | En deux temps ; annulation d'une garde confirmée = alerte spécifique. |
+| 🆕 Nouveaux besoins | Quand une famille ajoute un besoin, les nounous de ses cercles sont prévenues (appli + push) ; une seule notification groupée pour un créneau récurrent. Bouton **🙋 Je me positionne** : crée ou élargit la dispo de la nounou et valide en un toucher. |
+| ⚠️ Urgent | Besoin qui commence dans moins de 48 h : alerte renforcée, carte « Besoins urgents » chez les nounous, case orange dans l'agenda. Relance automatique (pg_cron, toutes les 15 min) si un besoin entre dans les 48 h sans nounou confirmée. |
 | 🗓️ À venir | Gardes confirmées, à valider, en attente, créneaux sans garde. |
 | 👥 Cercles | Membres, invitations (WhatsApp, SMS, e-mail, copier), création de cercles avec suggestions. |
 | 💡 Idées | Boîte à idées anonyme (200 caractères) avec votes « + ». |
@@ -32,7 +34,7 @@ Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun v
 
 - `index.html`, `app.css`, `app.js`, `sw.js`, `manifest.webmanifest`, icônes, `legal/` : site statique (GitHub Pages).
 - `vendor/supabase-js-2.119.0.js` : bibliothèque Supabase, **copie locale à version figée** (licence MIT, voir `vendor/supabase-js-LICENSE`).
-- `supabase.sql` : schéma et règles métier en fonctions SQL. Elles identifient l'utilisateur par `auth.uid()` ; les tables sont fermées (RLS) ; seules les fonctions sont appelables, par un utilisateur connecté. Script rejouable sans perte de données.
+- `supabase.sql` : schéma et règles métier en fonctions SQL ; tâches planifiées pg_cron (relances des besoins urgents, purge selon les durées de conservation). Elles identifient l'utilisateur par `auth.uid()` ; les tables sont fermées (RLS) ; seules les fonctions sont appelables, par un utilisateur connecté. Script rejouable sans perte de données.
 - `supabase/functions/magic-push/index.ts` : envoi des notifications push (Web Push, sans dépendance).
 
 ## Mise en place
