@@ -1,0 +1,63 @@
+# Publie le site sur GitHub Pages :
+#   - production : https://nitmarseille.github.io/Projet-1/      ← branche main
+#   - recette    : https://nitmarseille.github.io/Projet-1/uat/  ← branche de développement
+# Se relance à chaque push sur l'une des deux branches (ou à la main depuis l'onglet Actions).
+name: Publication (prod + UAT)
+
+on:
+  push:
+    branches: [main, ccr-f979e7ef-dqzgos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  UAT_BRANCH: ccr-f979e7ef-dqzgos
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer la production (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: prod
+      - name: Récupérer la recette (branche de développement)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.UAT_BRANCH }}
+          path: uat
+      - name: Assembler le site
+        run: |
+          mkdir -p site/uat
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'supabase' --exclude '*.sql' --exclude '*.md' prod/ site/
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'supabase' --exclude '*.sql' --exclude '*.md' uat/ site/uat/
+          # l'appli installée depuis la recette s'appelle "MB UAT" sur l'écran d'accueil
+          if [ -f site/uat/manifest.webmanifest ]; then
+            sed -i 's/"name": "Magic Babysitt"/"name": "Magic Babysitt (UAT)"/; s/"short_name": "Magic Babysitt"/"short_name": "MB UAT"/' site/uat/manifest.webmanifest
+          fi
+          touch site/.nojekyll
+          echo "prod : $(git -C prod log -1 --format='%h %s')"
+          echo "uat  : $(git -C uat log -1 --format='%h %s')"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

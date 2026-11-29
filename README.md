@@ -40,3 +40,16 @@ Chaque famille indique ses besoins, chaque nounou ses disponibilités ; chacun v
 Les clés des notifications push sont générées automatiquement au premier lancement (stockées dans la base, jamais dans le dépôt).
 
 > Sur iPhone, les notifications push ne marchent qu'une fois l'appli ajoutée à l'écran d'accueil (Safari → Partager → « Sur l'écran d'accueil »), puis ouverte depuis l'icône.
+
+## Production et recette (UAT)
+
+| Environnement | Adresse | Code source | Base Supabase |
+|---|---|---|---|
+| Production | https://nitmarseille.github.io/Projet-1/ | branche `main` | projet principal |
+| Recette (UAT) | https://nitmarseille.github.io/Projet-1/uat/ | branche de développement | projet de test |
+
+- Le workflow `.github/workflows/pages.yml` publie les deux à chaque push sur `main` ou sur la branche de développement (ou à la main : onglet *Actions* → *Publication (prod + UAT)* → *Run workflow*).
+- L'appli choisit sa base selon l'adresse (`/uat/` → base de test, voir `ENVS` dans `index.html`), affiche un badge **UAT** orange, et garde ses propres codes sur le téléphone : impossible de mélanger test et production.
+- Mise en place : GitHub → *Settings → Pages → Source : GitHub Actions* ; puis *Settings → Environments → github-pages* : autoriser aussi la branche de développement à déployer.
+- Base de test : un 2ᵉ projet Supabase, initialisé avec les mêmes 3 lignes de `supabase-install.sql`. Il utilise la fonction `magic-push` du projet principal pour les notifications push (rien à redéployer).
+- Les projets Supabase gratuits se mettent en pause après 7 jours sans activité : la recette peut demander un clic sur *Restore* dans Supabase.

@@ -159,6 +159,7 @@
   .login h2 { margin: 6px 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .login input { width: 100%; margin: 12px 0; text-align: center; font-size: 17px; }
   .login button { width: 100%; }
+  .env-badge { display: inline-block; background: #ff8f00; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .05em; padding: 2px 7px; border-radius: 6px; margin-left: 6px; vertical-align: 2px; -webkit-text-fill-color: #fff; }
   .loading { text-align: center; margin-top: 30vh; color: var(--muted); }
   .toast { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; display: none; z-index: 40; max-width: calc(100% - 32px); }
 </style>
@@ -170,9 +171,17 @@
 <input type="file" id="file" accept="image/*" hidden>
 <script>
 'use strict';
-// ---- Configuration Supabase (Project Settings > API) ----
-const SUPABASE_URL = 'https://elrirlcfozrgsebhorqj.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_FKPU2z1sRekCNgHH-THCMQ_TpF8O4YO';   // clé publique, faite pour être visible
+// ---- Environnements : production (racine du site) et recette / UAT (dossier /uat/) ----
+// Clés publiques Supabase (Project Settings > API), faites pour être visibles.
+const ENVS = {
+  prod: { url: 'https://elrirlcfozrgsebhorqj.supabase.co', key: 'sb_publishable_FKPU2z1sRekCNgHH-THCMQ_TpF8O4YO' },
+  uat: { url: '', key: '' },   // projet Supabase de test
+};
+const ENV = /\/uat(\/|$)/.test(location.pathname) ? 'uat' : 'prod';
+const SUPABASE_URL = ENVS[ENV].url;
+const SUPABASE_KEY = ENVS[ENV].key;
+const NS = ENV === 'uat' ? 'mbuat-' : 'mb-';   // stockage du téléphone séparé entre prod et UAT
+const BADGE = ENV === 'uat' ? '<span class="env-badge">UAT</span>' : '';
 
 const APP = 'Magic Babysitt';
 const PRESETS = { sortie: [1050, 1170], soiree: [1170, 1410], complete: [1050, 1410] };  // minutes depuis minuit
@@ -212,7 +221,7 @@ const isDefaultLabel = l => /^(famille|nounou)\s*\d+$/i.test(String(l).trim());
 const byLabel = (a, b) => (isDefaultLabel(a.label) - isDefaultLabel(b.label))
   || a.label.localeCompare(b.label, 'fr', { numeric: true, sensitivity: 'base' });
 
-let key = store.get('mb-key', null);
+let key = store.get(NS + 'key', null);
 let S = null;              // état renvoyé par le serveur
 let codes = null;          // liste des codes (admin)
 let cursor = new Date(); cursor.setDate(1);
@@ -222,8 +231,8 @@ let slide = '';            // animation du calendrier après un glissement
 let busy = false, loadingPhotos = false;
 let installEvt = null, pushOn = false, pushChecked = false, uploadTarget = null;
 const drafts = {};         // noms en cours de saisie (admin)
-const photos = store.get('mb-photos', {});
-const seen = new Set(store.get('mb-seen', []));
+const photos = store.get(NS + 'photos', {});
+const seen = new Set(store.get(NS + 'seen', []));
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500); }
 const isFam = () => S.me.role === 'famille';
@@ -250,7 +259,7 @@ async function rpc(fn, params = {}, k = key) {
 }
 
 async function refresh() {
-  if (!key) return render();
+  if (!key || !SUPABASE_URL) return render();
   try {
     S = await rpc('garde_state');
     if (S.me.role === 'admin' && !codes) codes = await rpc('garde_admin_codes');
@@ -289,7 +298,7 @@ async function loadPhotos() {
   try {
     const res = await rpc('garde_photos', { p_ids: ids });
     Object.entries(res).forEach(([id, v]) => photos[id] = v);
-    store.set('mb-photos', photos);
+    store.set(NS + 'photos', photos);
     render();
   } catch {} finally { loadingPhotos = false; }
 }
@@ -322,7 +331,7 @@ $('#file').addEventListener('change', async e => {
 function handleNew() {
   const fresh = (S.notifications || []).filter(n => !n.read && !seen.has(n.id));
   fresh.forEach(n => seen.add(n.id));
-  store.set('mb-seen', [...seen].slice(-300));
+  store.set(NS + 'seen', [...seen].slice(-300));
   fresh.filter(n => n.type !== 'cancel').slice(0, 3).forEach(popup);
   if (fresh.some(n => n.type === 'cancel') && navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 300]);
 }
@@ -377,15 +386,19 @@ function cellInfo(date) {
 // ---------- Rendu ----------
 function render() {
   const app = $('#app');
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    app.innerHTML = `<div class="login"><div class="logo">✨</div><h2>${APP}</h2>${BADGE}<p class="mu">Cet environnement n'est pas encore relié à sa base Supabase.</p></div>`;
+    return;
+  }
   if (!key) return renderLogin(app);
   if (!S) { app.innerHTML = '<p class="loading">✨ Chargement…</p>'; return; }
   const admin = S.me.role === 'admin';
-  document.title = `${APP} — ${S.me.label}`;
+  document.title = `${ENV === 'uat' ? '[UAT] ' : ''}${APP} — ${S.me.label}`;
   const unread = admin ? [] : S.notifications.filter(n => !n.read);
   app.innerHTML = `
     <header>
       <button class="me" data-act="profile" title="Mon profil">${admin ? '<span class="av sm" style="background:var(--ink)">🔑</span>' : avatar(S.me.id, S.me.label, 'sm')}</button>
-      <h1><span class="brand">✨ ${APP}</span><span class="who">${esc(S.me.label)}</span></h1>
+      <h1><span class="brand">✨ ${APP}</span>${BADGE}<span class="who">${esc(S.me.label)}</span></h1>
       ${admin ? '' : `<button class="bell" data-act="bell" title="Notifications">🔔${unread.length ? `<b>${unread.length}</b>` : ''}</button>`}
     </header>
     ${admin ? adminHtml() : mainHtml(unread)}
@@ -394,9 +407,9 @@ function render() {
 }
 
 function renderLogin(app) {
-  document.title = APP;
+  document.title = (ENV === 'uat' ? '[UAT] ' : '') + APP;
   app.innerHTML = `<form class="login" id="login">
-    <div class="logo">✨</div><h2>${APP}</h2>
+    <div class="logo">✨</div><h2>${APP}</h2>${BADGE}
     <p class="mu">Entre ton code d'accès (famille ou nounou).</p>
     <input id="k" placeholder="Code d'accès" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button class="primary">Entrer</button></form>`;
@@ -404,7 +417,7 @@ function renderLogin(app) {
     e.preventDefault();
     const k = $('#k').value.trim();
     if (!k) return;
-    key = k; store.set('mb-key', key);
+    key = k; store.set(NS + 'key', key);
     S = null; codes = null; render(); refresh();
   };
 }
@@ -555,7 +568,7 @@ async function logout(invalid) {
   }
   key = null; S = null; codes = null; sheet = null; focus = null;
   pushOn = false; pushChecked = false;
-  store.del('mb-key');
+  store.del(NS + 'key');
   render();
 }
 
@@ -838,7 +851,7 @@ document.addEventListener('click', async e => {
       const c = codes.find(x => x.id === +d.id);
       if (!confirm(`Générer un nouveau code pour « ${c.label} » ?\nL'ancien code ne marchera plus.`)) return;
       await adminCall('garde_admin_save', { p_id: c.id, p_label: drafts[c.id] ?? c.label, p_regen: true }, '🔄 Nouveau code généré');
-      if (c.id === S.me.id) { key = codes.find(x => x.id === c.id).code; store.set('mb-key', key); }
+      if (c.id === S.me.id) { key = codes.find(x => x.id === c.id).code; store.set(NS + 'key', key); }
       return;
     }
     case 'admin-active': {
