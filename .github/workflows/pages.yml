@@ -48,7 +48,13 @@ jobs:
           if [ -f site/uat/manifest.webmanifest ]; then
             sed -i 's/"name": "Magic Babysitt"/"name": "Magic Babysitt (UAT)"/; s/"short_name": "Magic Babysitt"/"short_name": "MB UAT"/' site/uat/manifest.webmanifest
           fi
-          if [ -d uat/uat-assets ]; then cp uat/uat-assets/*.png site/uat/; fi
+          # icônes de la recette sous de nouveaux noms (évite les anciennes icônes en cache)
+          if [ -d uat/uat-assets ]; then
+            for f in icon-192.png icon-512.png apple-touch-icon.png; do
+              cp "uat/uat-assets/$f" "site/uat/uat2-$f"
+              sed -i "s/\b$f/uat2-$f/g" site/uat/manifest.webmanifest site/uat/index.html site/uat/sw.js
+            done
+          fi
           # racine : redirection vers la production (anciens liens et applis déjà installées)
           cat > site/index.html <<'HTML'
           <!doctype html>
