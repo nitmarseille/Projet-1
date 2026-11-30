@@ -182,6 +182,7 @@ const AUTH_ERRORS = {
   weak_password: 'Mot de passe trop faible : 8 caractères minimum.',
   over_email_send_rate_limit: 'Trop d\'e-mails envoyés : réessaie dans quelques minutes.',
   same_password: 'Choisis un mot de passe différent de l\'ancien.',
+  reauthentication_needed: 'Par sécurité, déconnecte-toi puis reconnecte-toi avant de changer ton mot de passe.',
 };
 const authError = e => toast(AUTH_ERRORS[e.code] || e.message || 'Erreur de connexion');
 
@@ -896,6 +897,7 @@ function sheetHtml() {
     case 'invite': return inviteSheet();
     case 'consent': return consentSheet();
     case 'pack': return packSheet();
+    case 'password': return passwordSheet();
     default: return daySheet(sheet.date);
   }
 }
@@ -1046,6 +1048,39 @@ function recurSheet() {
     <div class="actions"><button data-act="close">Annuler</button><button class="primary" data-act="recur-apply">Appliquer</button></div>`;
 }
 
+let hasPassword = true;   // compte e-mail + mot de passe (sinon : compte créé avec Google)
+function passwordSheet() {
+  return `<h3 style="text-transform:none">🔒 ${hasPassword ? 'Changer mon mot de passe' : 'Définir un mot de passe'}</h3>
+    ${hasPassword ? '' : '<p class="mu">Ton compte a été créé avec Google. Un mot de passe te permettra aussi de te connecter avec ton e-mail.</p>'}
+    <form data-form="password" class="pwform">
+      ${hasPassword ? '<label>Mot de passe actuel<input type="password" name="current" autocomplete="current-password" required></label>' : ''}
+      <label>Nouveau mot de passe (8 caractères minimum)<input type="password" name="pw1" autocomplete="new-password" minlength="8" required></label>
+      <label>Confirme le nouveau mot de passe<input type="password" name="pw2" autocomplete="new-password" minlength="8" required></label>
+      <div class="actions"><button type="button" data-act="profile">Annuler</button><button class="primary">Enregistrer</button></div>
+    </form>`;
+}
+
+async function changePassword(f) {
+  const pw1 = f.pw1.value, pw2 = f.pw2.value;
+  if (pw1.length < 8) return toast('Mot de passe : 8 caractères minimum.');
+  if (pw1 !== pw2) return toast('Les deux nouveaux mots de passe ne sont pas identiques.');
+  if (busy) return;
+  busy = true;
+  try {
+    if (hasPassword) {
+      // vérifie le mot de passe actuel avant d'accepter le changement
+      const { error } = await sb.auth.signInWithPassword({ email: SESS.user.email, password: f.current.value });
+      if (error) return toast(error.code === 'invalid_credentials' ? 'Mot de passe actuel incorrect.' : (AUTH_ERRORS[error.code] || error.message));
+    }
+    const { error } = await sb.auth.updateUser({ password: pw1 });
+    if (error) return authError(error);
+    rpc('garde_log_password', {}, { quiet: true }).catch(() => {});
+    hasPassword = true;
+    sheet = null; render();
+    toast('🔒 Mot de passe modifié');
+  } finally { busy = false; }
+}
+
 function profileSheet() {
   return `<div class="profile">
     ${avatar(S.me.id, S.me.label, 'lg')}
@@ -1053,6 +1088,7 @@ function profileSheet() {
     <div class="mu">${roleTxt(S.me.role)}${isAdmin() ? ' · <span class="role-chip admin">admin</span>' : ''} · ${esc(SESS?.user?.email || '')}</div>
     <div class="row-btns">
       <button data-act="rename">✏️ Changer mon nom</button>
+      <button data-act="password">🔒 ${hasPassword ? 'Changer mon mot de passe' : 'Définir un mot de passe'}</button>
       <button data-act="photo" data-id="">📷 ${photos[S.me.id]?.photo ? 'Changer' : 'Ajouter'} ma photo</button>
       ${photos[S.me.id]?.photo ? '<button data-act="photo-del">Retirer la photo</button>' : ''}
     </div>
@@ -1109,6 +1145,7 @@ function adminHtml() {
 const ACTIONS = {
   'connexion': '🔑 Connexion',
   'compte.creation': '🆕 Création du compte', 'compte.consentement': '📜 Acceptation des conditions', 'compte.nom': '✏️ Changement de nom',
+  'compte.mot_de_passe': '🔒 Mot de passe changé', 'compte.export': '📦 Export des données', 'compte.suppression': '🗑️ Compte supprimé',
   'compte.photo': '📷 Photo de profil',
   'creneau.ajout': '➕ Créneau ajouté', 'creneau.modification': '✏️ Créneau modifié', 'creneau.suppression': '🗑️ Créneau retiré',
   'creneau.recurrence': '🔁 Créneaux récurrents',
@@ -1237,6 +1274,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   if (f.dataset.form === 'auth') authSubmit(f);
   if (f.dataset.form === 'onboarding') profileCreate(f);
+  if (f.dataset.form === 'password') changePassword(f);
 });
 
 document.addEventListener('input', e => {
@@ -1295,7 +1333,16 @@ document.addEventListener('click', async e => {
       if (tab === 'circles') loadCircles();
       if (tab === 'admin') loadAdmin();
       return render();
-    case 'profile': sheet = { type: 'profile' }; return render();
+    case 'profile':
+      sheet = { type: 'profile' }; render();
+      // compte avec mot de passe, ou créé uniquement avec Google ?
+      sb.auth.getUser().then(({ data }) => {
+        const providers = data?.user?.app_metadata?.providers || [data?.user?.app_metadata?.provider];
+        const had = hasPassword; hasPassword = providers.includes('email');
+        if (had !== hasPassword && sheet?.type === 'profile') render();
+      }).catch(() => {});
+      return;
+    case 'password': sheet = { type: 'password' }; return render();
     case 'export': {
       if (busy) return;
       busy = true;

@@ -290,3 +290,6 @@ a.ad-slot.ad-on, div.ad-slot.ad-on { height: auto; border: 0; background: none; 
 }
 .rgpd { margin-top: 16px; padding: 12px; border-radius: 12px; background: var(--bg); text-align: left; }
 .rgpd .row-btns { margin-top: 6px; justify-content: flex-start; }
+.pwform { display: grid; gap: 10px; }
+.pwform label { font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+.pwform input { width: 100%; font-size: 16px; }

@@ -1503,6 +1503,15 @@ begin
   return true;
 end $$;
 
+-- Appelée par l'appli après un changement de mot de passe depuis le profil
+create or replace function garde_log_password() returns boolean
+language plpgsql security definer set search_path = public as $$
+declare me garde_profiles := garde_me_any();
+begin
+  perform garde_log('compte.mot_de_passe', 'compte', me.id::text, me.label);
+  return true;
+end $$;
+
 -- Consultation (admins) : du plus récent au plus ancien, par pages de 50 ; filtres catégorie, personne, recherche
 create or replace function garde_admin_journal(p_before bigint default null, p_category text default null,
   p_actor uuid default null, p_search text default null, p_limit int default 50) returns jsonb
@@ -1555,7 +1564,7 @@ grant execute on function
   garde_admin_rename(uuid, text), garde_admin_circle_rename(int, text), garde_admin_circle_add(int, uuid),
   garde_admin_circle_remove(int, uuid), garde_admin_circle_delete(int), garde_admin_set_ad(text, text),
   garde_log_login(text), garde_admin_journal(bigint, text, uuid, text, int),
-  garde_export_my_data(), garde_delete_account(text)
+  garde_export_my_data(), garde_delete_account(text), garde_log_password()
   to authenticated;
 grant execute on function garde_invite_preview(text) to anon;   -- aperçu d'invitation avant connexion
 
