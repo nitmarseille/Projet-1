@@ -68,6 +68,14 @@ captureInvite();
 // lien d'invitation ouvert alors que l'appli est déjà affichée (seule l'ancre de l'adresse change)
 window.addEventListener('hashchange', () => { if (captureInvite()) boot(); });
 
+// Erreur renvoyée par Supabase dans l'adresse (connexion Google annulée, lien expiré ou déjà utilisé…)
+const URL_ERROR = (() => {
+  const q = new URLSearchParams(location.hash.slice(1) + '&' + location.search.slice(1));
+  const desc = q.get('error_description'), code = q.get('error_code') || q.get('error');
+  if (!desc && !code) return null;
+  history.replaceState(null, '', location.pathname);
+  return { code, desc };
+})();
 const AUTH_IN_URL = /access_token=|type=(signup|recovery|magiclink|email)/.test(location.hash + location.search);
 let pendingLogin = AUTH_IN_URL ? (/provider_token=/.test(location.hash) ? 'google' : 'lien') : null;   // connexion à inscrire au journal
 
@@ -80,6 +88,8 @@ let view = 'boot';         // boot | auth | onboarding | disabled | app
 let authMode = 'login';    // login | signup | forgot | reset | sent
 let authMsg = '';
 let SESS = null;           // garde_session()
+let googleEnabled = false;  // fournisseur Google activé dans ce projet Supabase ?
+let suggestedName = '';     // nom proposé à l'inscription (compte Google)
 let S = null;              // garde_state()
 let circles = null;        // garde_circles()
 let adminData = null;      // garde_admin_overview()
@@ -133,10 +143,26 @@ function boot() {
   if (!booting) booting = doBoot().finally(() => { booting = null; });
   return booting;
 }
+async function loadAuthSettings() {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_KEY } });
+    googleEnabled = !!(await r.json())?.external?.google;
+  } catch { googleEnabled = false; }
+}
+function showUrlError() {
+  if (!URL_ERROR || URL_ERROR.shown) return;
+  URL_ERROR.shown = true;
+  const msg = {
+    otp_expired: 'Ce lien a expiré ou a déjà été utilisé. Si ton adresse est déjà confirmée, connecte-toi simplement ; sinon, demande un nouveau lien.',
+    access_denied: /expired|invalid/i.test(URL_ERROR.desc || '') ? 'Ce lien a expiré ou a déjà été utilisé. Connecte-toi, ou demande un nouveau lien.' : 'Connexion annulée.',
+  }[URL_ERROR.code] || `Connexion impossible : ${URL_ERROR.desc || URL_ERROR.code}`;
+  setTimeout(() => toast(msg), 300);
+}
 async function doBoot() {
   if (!sb) { view = 'noconfig'; return render(); }
+  showUrlError();
   const { data } = await sb.auth.getSession();
-  if (!data.session) { view = 'auth'; SESS = null; S = null; await loadInvitePreview(); return render(); }
+  if (!data.session) { view = 'auth'; SESS = null; S = null; await Promise.all([loadInvitePreview(), loadAuthSettings()]); return render(); }
   await afterAuth();
 }
 
@@ -144,7 +170,15 @@ async function afterAuth() {
   try { SESS = await rpc('garde_session', {}, { quiet: true }); }
   catch (e) { if (e.code !== '28000') toast(e.message || 'Erreur'); view = 'auth'; return render(); }
   if (pendingLogin) { const m = pendingLogin; pendingLogin = null; rpc('garde_log_login', { p_method: m }, { quiet: true }).catch(() => {}); }
-  if (!SESS.profile) { view = 'onboarding'; await loadInvitePreview(); return render(); }
+  if (!SESS.profile) {
+    view = 'onboarding';
+    await loadInvitePreview();
+    try {
+      const md = (await sb.auth.getUser()).data?.user?.user_metadata || {};
+      suggestedName = String(md.full_name || md.name || '').trim();
+    } catch { suggestedName = ''; }
+    return render();
+  }
   if (!SESS.profile.active) { view = 'disabled'; return render(); }
   view = 'app';
   await refresh();
@@ -170,7 +204,7 @@ if (sb) sb.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT') {
     S = null; SESS = null; circles = null; adminData = null; sheet = null; focus = null;
     pushOn = false; pushChecked = false; view = 'auth'; authMode = 'login';
-    setTimeout(() => { loadInvitePreview().then(render); }, 0);
+    setTimeout(() => { Promise.all([loadInvitePreview(), loadAuthSettings()]).then(render); }, 0);
   }
 });
 
@@ -473,7 +507,7 @@ function inviteBox() {
 
 function renderAuth(app) {
   document.title = (ENV === 'uat' ? '[UAT] ' : '') + APP;
-  const google = `<div class="or">ou</div><button type="button" class="google" data-act="google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continuer avec Google</button>`;
+  const google = !googleEnabled ? '' : `<div class="or">ou</div><button type="button" class="google" data-act="google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continuer avec Google</button>`;
   let body = '';
   if (authMode === 'login') body = `
     <form data-form="auth">
@@ -508,6 +542,14 @@ function renderAuth(app) {
     </div><div class="legal-links">${legalLinks()}</div></div>`;
 }
 
+// À partir du nom du compte Google : « Famille Martin » (famille) ou « Julie Martin » (nounou)
+function nameSuggestion(role) {
+  if (!suggestedName) return '';
+  if (role === 'nounou') return suggestedName.slice(0, 60);
+  const last = suggestedName.split(/\s+/).slice(-1)[0];
+  return `Famille ${last}`.slice(0, 60);
+}
+
 function renderOnboarding(app) {
   const inv = invite.preview && invite.preview.valid ? invite.preview : null;
   const role = inv ? inv.role : 'famille';
@@ -521,7 +563,7 @@ function renderOnboarding(app) {
       </details>` : ''}
     <form data-form="onboarding">
       <label>${role === 'famille' ? 'Nom de la famille (visible par tes cercles)' : 'Ton prénom ou nom (visible par les familles)'}
-        <input type="text" name="label" maxlength="60" required placeholder="${role === 'famille' ? 'Ex. Famille Martin' : 'Ex. Julie D.'}"></label>
+        <input type="text" name="label" maxlength="60" required placeholder="${role === 'famille' ? 'Ex. Famille Martin' : 'Ex. Julie D.'}" value="${esc(nameSuggestion(role))}"></label>
       <label class="check"><input type="checkbox" name="cgu"> <span>J'accepte les <a href="${LEGAL.cgu}" target="_blank">conditions générales d'utilisation</a>. Le service organise la mise en relation : il n'emploie pas les nounous, et la déclaration (Pajemploi, CESU) revient à la famille employeuse.</span></label>
       <label class="check"><input type="checkbox" name="privacy"> <span>J'ai lu la <a href="${LEGAL.privacy}" target="_blank">politique de confidentialité</a>.</span></label>
       <button class="primary">Créer mon profil ${role === 'famille' ? 'famille' : 'nounou'}</button>

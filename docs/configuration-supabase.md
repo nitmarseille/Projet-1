@@ -71,18 +71,22 @@ Pour passer plus tard sur Resend avec un nom de domaine : il suffit de changer c
 
 ## 4. Connexion avec Google
 
-1. [console.cloud.google.com](https://console.cloud.google.com) → créer un projet « Magic Babysitt ».
-2. **API et services → Écran de consentement OAuth** :
-   - Type : *Externe*
-   - Nom de l'application : `Magic Babysitt`, adresse d'assistance : l'adresse Gmail dédiée
-   - Liens : page d'accueil = adresse de l'appli ; règles de confidentialité = `…/legal/confidentialite.html` ; conditions d'utilisation = `…/legal/cgu.html`
-   - Champs d'application : uniquement `email`, `profile`, `openid` (par défaut)
-   - Tant que l'appli est en mode *Test*, ajouter les adresses des testeurs dans *Utilisateurs test* (100 maximum) ; passer en *Production* pour ouvrir à tous.
-3. **API et services → Identifiants → Créer des identifiants → ID client OAuth** :
-   - Type : *Application Web*
-   - *URI de redirection autorisés* : `https://gmamkzcakqiwbzkjmmua.supabase.co/auth/v1/callback` (recette) et, plus tard, `https://elrirlcfozrgsebhorqj.supabase.co/auth/v1/callback` (production)
-   - Copier l'**ID client** et le **code secret**.
-4. Supabase → **Authentication → Sign In / Providers → Google** : activer, coller l'ID client et le code secret, enregistrer.
+Un seul identifiant Google sert aux deux projets (recette et production). Le bouton « Continuer avec Google » n'apparaît dans l'appli que lorsque Google est activé dans le projet Supabase concerné.
+
+1. [console.cloud.google.com](https://console.cloud.google.com), connecté avec la Gmail de l'appli → sélecteur de projet → **Nouveau projet** « Magic Babysitt ».
+2. Menu ☰ → **API et services → Écran de consentement OAuth** (ou **Google Auth Platform**) → **Commencer** :
+   - Nom de l'application : `Magic Babysitt` ; e-mail d'assistance : la Gmail de l'appli
+   - Cible : **Externe** ; coordonnées : la Gmail de l'appli → **Créer**
+3. **Identité de la marque** (*Branding*) → **Domaines autorisés** : ajouter `gmamkzcakqiwbzkjmmua.supabase.co` et `elrirlcfozrgsebhorqj.supabase.co`. Les liens (page d'accueil, règles de confidentialité, conditions) sont facultatifs tant que l'appli n'est pas validée par Google.
+4. **Accès aux données** (*Data access*) : garder uniquement `email`, `profile`, `openid` (rien d'autre : pas de validation Google nécessaire).
+5. **Clients → Créer un client** :
+   - Type : **Application Web** ; nom : `Magic Babysitt`
+   - **URI de redirection autorisés** : `https://gmamkzcakqiwbzkjmmua.supabase.co/auth/v1/callback` et `https://elrirlcfozrgsebhorqj.supabase.co/auth/v1/callback`
+   - **Créer**, puis copier l'**ID client** et le **code secret** (le secret ne s'affiche qu'une fois : le noter dans un endroit sûr)
+6. **Audience** : tant que l'appli est en **Test**, seules les adresses ajoutées dans *Utilisateurs test* (100 maximum) peuvent se connecter avec Google. Pour ouvrir à tous : **Publier l'application** (passage « En production » ; avec les seuls champs email/profile/openid, aucune validation n'est demandée).
+7. Dans **chaque** projet Supabase → **Authentication → Sign In / Providers → Google** : activer, coller l'ID client et le code secret, **Save**.
+
+L'écran Google affiche « Continuer vers ….supabase.co » : c'est normal sans nom de domaine personnalisé.
 
 Un même e-mail donne toujours le même compte : se connecter avec Google après s'être inscrit par e-mail et mot de passe (ou l'inverse) retombe sur le même compte, si l'adresse a été confirmée.
 
