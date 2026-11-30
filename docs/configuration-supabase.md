@@ -44,7 +44,7 @@ L'admin principal crée ensuite son compte normalement dans l'appli (comme famil
    - Host : `smtp.gmail.com`
    - Port : `465`
    - Username : l'adresse Gmail dédiée
-   - Password : le mot de passe d'application (pas le mot de passe du compte)
+   - Password : le mot de passe d'application (pas le mot de passe du compte), **collé sans les espaces** : Google l'affiche en 4 groupes (`abcd efgh ijkl mnop`), il faut saisir `abcdefghijklmnop`, sinon Gmail répond `535 Username and Password not accepted`
 5. **Authentication → Rate Limits** : passer *Emails sent per hour* à 30 (Gmail en accepte environ 500 par jour).
 
 Pour passer plus tard sur Resend avec un nom de domaine : il suffit de changer ces réglages SMTP, sans toucher au code.
