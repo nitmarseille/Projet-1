@@ -293,3 +293,6 @@ a.ad-slot.ad-on, div.ad-slot.ad-on { height: auto; border: 0; background: none; 
 .pwform { display: grid; gap: 10px; }
 .pwform label { font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
 .pwform input { width: 100%; font-size: 16px; }
+.paste-invite { margin: -6px 0 14px; font-size: 14px; }
+.paste-invite summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.paste-invite .addrow input { flex: 1; min-width: 0; font-size: 15px; }

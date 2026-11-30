@@ -514,7 +514,11 @@ function renderOnboarding(app) {
   app.innerHTML = `<div class="auth"><div class="box">
     <div class="logo">✨</div><h2>Bienvenue !</h2><p class="sub">${BADGE} Finalise ton inscription<br><small>${esc(SESS.user.email || '')}</small></p>
     ${inviteBox()}
-    ${!inv ? `<div class="invite-box">👨‍👩‍👧 Tu t'inscris en tant que <b>famille</b>. Tu pourras inviter tes nounous et d'autres familles.<br><small>Tu es nounou ? Il te faut le lien d'invitation envoyé par une famille.</small></div>` : ''}
+    ${!inv ? `<div class="invite-box">👨‍👩‍👧 Tu t'inscris en tant que <b>famille</b>. Tu pourras inviter tes nounous et d'autres familles.<br><small>Tu es nounou ? Il te faut le lien d'invitation envoyé par une famille.</small></div>
+      <details class="paste-invite"><summary>🔗 J'ai reçu un lien d'invitation</summary>
+        <p class="note">Colle ici le lien reçu par WhatsApp, SMS ou e-mail (utile si tu l'as ouvert sur un autre navigateur).</p>
+        <div class="addrow"><input id="pinvite" placeholder="https://…#invite=…" autocomplete="off"><button type="button" data-act="paste-invite">Utiliser</button></div>
+      </details>` : ''}
     <form data-form="onboarding">
       <label>${role === 'famille' ? 'Nom de la famille (visible par tes cercles)' : 'Ton prénom ou nom (visible par les familles)'}
         <input type="text" name="label" maxlength="60" required placeholder="${role === 'famille' ? 'Ex. Famille Martin' : 'Ex. Julie D.'}"></label>
@@ -1321,6 +1325,15 @@ document.addEventListener('click', async e => {
       if (await circleCall('garde_invite_accept', { p_token: invite.token }, `🎉 Bienvenue dans le cercle « ${invite.preview.circle} » !`)) { clearInvite(); sheet = null; tab = 'circles'; render(); }
       return;
     case 'invite-ignore': clearInvite(); sheet = null; return render();
+    case 'paste-invite': {
+      const v = ($('#pinvite')?.value || '').trim();
+      const m = v.match(/invite=([A-Za-z0-9]+)/) || v.match(/^([A-Za-z0-9]{32,})$/);
+      if (!m) return toast('Ce n\'est pas un lien d\'invitation : il doit contenir « #invite= ».');
+      invite.token = m[1]; store.set(NS + 'invite', m[1]);
+      await loadInvitePreview();
+      if (!invite.preview?.valid) toast(invite.preview?.reason || 'Lien d\'invitation inconnu.');
+      return render();
+    }
     // --- navigation
     case 'backdrop': if (sheet?.type === 'consent') return; sheet = null; render(); return refresh();
     case 'close': sheet = null; render(); return refresh();
